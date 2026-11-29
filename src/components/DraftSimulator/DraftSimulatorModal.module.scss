@@ -108,8 +108,20 @@
   list-style: none;
 }
 
+.pileCards > li {
+  position: relative;
+}
+
 .pileCards > li + li {
-  margin-top: -42px;
+  margin-top: -132px;
+}
+
+.pileCards .card > span {
+  position: relative;
+  z-index: 1;
+  display: block;
+  border-radius: 3px;
+  background: #fff;
 }
 
 @media (max-width: 600px) {
