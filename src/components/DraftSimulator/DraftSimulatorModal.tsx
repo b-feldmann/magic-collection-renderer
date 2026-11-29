@@ -170,7 +170,7 @@ const DraftSimulatorModal = ({
     onCancel={onClose}
     footer={null}
     title="Draft simulator"
-    width={mobile ? '100%' : 'min(2200px, 98vw)'}
+    width={mobile ? '100%' : 'min(2400px, 99vw)'}
     destroyOnHidden
     className={styles.modal}
   >

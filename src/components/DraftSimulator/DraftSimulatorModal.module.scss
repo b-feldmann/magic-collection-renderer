@@ -1,4 +1,7 @@
 .modal {
+  top: 16px;
+  max-width: calc(100vw - 16px);
+
   :global(.ant-modal-container) {
     max-height: calc(100vh - 32px);
     max-height: calc(100dvh - 32px);
