@@ -109,8 +109,18 @@ describe('TemplatingCardRender - Evolution level backgrounds', () => {
 
     expect(level1Background()).toBeInTheDocument();
     expect(level2Background()).toBeInTheDocument();
-    expect(screen.getByText('Level 1 ability')).toBeInTheDocument();
-    expect(screen.getByText('Level 2 ability')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === 'P' && element.textContent === 'Level 1 ability',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === 'P' && element.textContent === 'Level 2 ability',
+      ),
+    ).toBeInTheDocument();
   });
 });
 
@@ -209,10 +219,20 @@ describe('TemplatingCardRender - Evolution frame', () => {
     expect(screen.getByText('LEVEL 2-3')).toBeInTheDocument();
     expect(screen.getByText('LEVEL 4+')).toBeInTheDocument();
     expect(
-      screen.getByText('Level 1 ability').closest('[class*="levelerLevel1Text"]'),
+      screen
+        .getByText(
+          (_content, element) =>
+            element?.tagName === 'P' && element.textContent === 'Level 1 ability',
+        )
+        .closest('[class*="levelerLevel1Text"]'),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Level 2 ability').closest('[class*="levelerLevel2Text"]'),
+      screen
+        .getByText(
+          (_content, element) =>
+            element?.tagName === 'P' && element.textContent === 'Level 2 ability',
+        )
+        .closest('[class*="levelerLevel2Text"]'),
     ).toBeInTheDocument();
     expect(screen.getByText('1/1')).toBeInTheDocument();
     expect(screen.getByText('3/3')).toBeInTheDocument();
@@ -238,8 +258,18 @@ describe('TemplatingCardRender - Evolution frame', () => {
       ),
     ).toBe(true);
     expect(allImages().filter(img => img.className.includes('levelerPt'))).toHaveLength(3);
-    expect(screen.getByText('Level 1 ability')).toBeInTheDocument();
-    expect(screen.getByText('Level 2 ability')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === 'P' && element.textContent === 'Level 1 ability',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === 'P' && element.textContent === 'Level 2 ability',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('keeps ordinary cards on the regular frame without level indicators', () => {

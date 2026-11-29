@@ -143,6 +143,45 @@ describe('injectUtils', () => {
     expect(container.textContent).toBe(`Surveil ${number} (Draw ${number} cards.)`);
   });
 
+  it('keeps a lowercase plain mechanic and its numeric reference together', () => {
+    const mechanic: MechanicInterface = {
+      uuid: 'mechanic-1',
+      name: 'Ravage',
+      description: 'Draw {ref} cards.',
+    };
+    const markup = renderToStaticMarkup(
+      <p>
+        {injectForText('At the beginning of your end step, you may ravage 1.', 'Test', [mechanic])}
+      </p>,
+    );
+
+    expect(markup).toContain('<span style="white-space:nowrap">ravage 1</span>');
+  });
+
+  it('keeps a word followed by a number and period together', () => {
+    const markup = renderToStaticMarkup(<p>{injectForText('foobar 3.', 'Test', [])}</p>);
+
+    expect(markup).toContain('<span style="white-space:nowrap">foobar 3.</span>');
+  });
+
+  it('keeps a word and number together when another word follows', () => {
+    const markup = renderToStaticMarkup(<p>{injectForText('foobar 3 next', 'Test', [])}</p>);
+
+    expect(markup).toContain('<span style="white-space:nowrap">foobar 3</span>');
+  });
+
+  it('does not keep power and toughness together as a numbered phrase', () => {
+    const markup = renderToStaticMarkup(<p>{injectForText('add 1/1', 'Test', [])}</p>);
+
+    expect(markup).not.toContain('white-space:nowrap');
+  });
+
+  it('renders literal newline escapes as manual line breaks', () => {
+    const markup = renderToStaticMarkup(<p>{injectForText('First\\nSecond', 'Test', [])}</p>);
+
+    expect(markup).toBe('<p>First<br/>Second</p>');
+  });
+
   it.each([
     ['[-Ravage 1]', '(Draw 1 cards.)'],
     ['[- Ravage 1]', '(Draw 1 cards.)'],

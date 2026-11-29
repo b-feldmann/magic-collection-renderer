@@ -35,6 +35,11 @@ export interface SamplePack {
   poolSize: number;
 }
 
+export interface PackConstraints {
+  usage: ReadonlyMap<string, number>;
+  maxCopies: Partial<Record<RarityType, number>>;
+}
+
 const types = (card: CardInterface) => card.front.cardTypes || [];
 const isBasicLand = (card: CardInterface) => types(card).includes(CardType.BasicLand);
 const COLONY = /\bcolony\b/i;
@@ -87,6 +92,7 @@ export const openSamplePack = (
   cards: CardInterface[],
   allCards: CardInterface[] = cards,
   random: () => number = Math.random,
+  constraints?: PackConstraints,
 ): SamplePack => {
   const pool = getVariantGroups(cards, allCards)
     .map(group => group[0])
@@ -105,10 +111,18 @@ export const openSamplePack = (
   // Colony and basic lands only ever fill the land slot.
   const others = pool.filter(card => !isBasicLand(card) && !isColonyLand(card));
   const ofRarity = (rarity: RarityType) => others.filter(card => card.rarity === rarity);
-  const rares = ofRarity(RarityType.Rare);
-  const mythics = ofRarity(RarityType.MythicRare);
-  const uncommons = ofRarity(RarityType.Uncommon);
-  const commons = ofRarity(RarityType.Common);
+  const constrained = (candidateCards: CardInterface[], rarity: RarityType) => {
+    const maxCopies = constraints?.maxCopies[rarity];
+    if (maxCopies === undefined || !constraints) return candidateCards;
+    const available = candidateCards.filter(
+      card => (constraints.usage.get(card.uuid) ?? 0) < maxCopies,
+    );
+    return available.length ? available : candidateCards;
+  };
+  const rares = constrained(ofRarity(RarityType.Rare), RarityType.Rare);
+  const mythics = constrained(ofRarity(RarityType.MythicRare), RarityType.MythicRare);
+  const uncommons = constrained(ofRarity(RarityType.Uncommon), RarityType.Uncommon);
+  const commons = constrained(ofRarity(RarityType.Common), RarityType.Common);
   const shortfalls: string[] = [];
 
   // The rare slot: a mythic about one time in eight, or whenever the set has no rares yet.

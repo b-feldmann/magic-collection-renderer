@@ -834,4 +834,26 @@ updateLog.push({
   ],
 });
 
+updateLog.push({
+  version: '5.4.0',
+  title: 'Draft Simulator & Printed Text Improvements',
+  content: [
+    {
+      type: ChangeLogFeatureType.Added,
+      feature: 'Draft Simulator',
+    },
+    {
+      type: ChangeLogFeatureType.Fixed,
+      feature: 'Mechanic references and numbered phrases no longer split awkwardly across lines.',
+      description:
+        'Mechanics such as "ravage 1" and phrases such as "foobar 3." stay together when text wraps.',
+    },
+    {
+      type: ChangeLogFeatureType.Added,
+      feature: 'Manual line breaks in rules and flavour text.',
+      description: 'Write \\n to force a line break.',
+    },
+  ],
+});
+
 export default updateLog;

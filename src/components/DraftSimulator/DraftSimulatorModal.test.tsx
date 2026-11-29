@@ -62,6 +62,11 @@ describe('DraftSimulatorModal', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Draft simulator' });
     expect(within(dialog).getByText('Round 1 · Pick 1 of 15')).toBeInTheDocument();
+    expect(within(dialog).getByRole('list', { name: 'Draft pool' })).toBeInTheDocument();
+    expect(within(dialog).getByText('Commons: 20 (max 4 copies)')).toBeInTheDocument();
+    const warning = within(dialog).getByRole('alert');
+    expect(warning).toHaveTextContent('The draft pool is too small; duplicates will be needed.');
+    expect(warning.textContent?.match(/duplicates will be needed/g)).toHaveLength(1);
     expect(within(dialog).getByRole('list', { name: 'Current pack' })).toBeInTheDocument();
     expect(within(dialog).getByText('Your drafted cards (0)')).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /Next pick/ })).not.toBeInTheDocument();

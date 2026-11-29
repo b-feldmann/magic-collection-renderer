@@ -1,8 +1,10 @@
 import CardInterface from '../interfaces/CardInterface';
 import { CardType, ColorType, RarityType } from '../interfaces/enums';
 import cardToColor from './cardToColor';
+import { getHybridColors, getSingleColor } from './getLandColor';
 import { getConvertedManaCost } from './sortAccessors';
-import { openSamplePack } from './samplePack';
+import { openSamplePack, PackConstraints } from './samplePack';
+import { getVariantGroups } from './cardVariants';
 
 export type DraftDirection = 'clockwise' | 'counter-clockwise';
 export type DraftRound = 1 | 2 | 3;
@@ -16,12 +18,33 @@ export interface DraftState {
   allCards: CardInterface[];
   userCards: CardInterface[];
   botCards: CardInterface[][];
+  generatedPacks: CardInterface[][][];
+  pool: DraftPoolSummary;
   complete: boolean;
+}
+
+export interface DraftPoolSummary {
+  commons: number;
+  uncommons: number;
+  rares: number;
+  mythics: number;
+  total: number;
+  warnings: string[];
 }
 
 const PLAYER_COUNT = 8;
 const PICKS_PER_ROUND = 15;
 const TOTAL_ROUNDS = 3;
+const TOTAL_PACKS = PLAYER_COUNT * TOTAL_ROUNDS;
+const REQUIRED_RARES_AND_MYTHICS = TOTAL_PACKS;
+const REQUIRED_UNCOMMONS = Math.ceil((TOTAL_PACKS * 4) / 2);
+const REQUIRED_COMMONS = Math.ceil((TOTAL_PACKS * 9) / 4);
+const MAX_COPIES: PackConstraints['maxCopies'] = {
+  [RarityType.Rare]: 1,
+  [RarityType.MythicRare]: 1,
+  [RarityType.Uncommon]: 2,
+  [RarityType.Common]: 4,
+};
 
 const randomIndex = (length: number, random: () => number) =>
   Math.min(length - 1, Math.max(0, Math.floor(random() * length)));
@@ -38,21 +61,144 @@ const isColorless = (card: CardInterface) =>
 
 const isMulticolored = (card: CardInterface) => colorsFor(card).length > 1;
 
+const isHybridCard = (card: CardInterface) =>
+  card.manaCost.split(/\}\{|\{|\}/).some(cost => getHybridColors(cost) !== null);
+
+const hybridRequirements = (card: CardInterface) => {
+  const requiredColors: ColorType[] = [];
+  const hybridColors: ColorType[][] = [];
+
+  card.manaCost.split(/\}\{|\{|\}/).forEach(cost => {
+    const colors = getHybridColors(cost);
+    if (colors) {
+      hybridColors.push(colors);
+      return;
+    }
+
+    const color = getSingleColor(cost);
+    if (color !== ColorType.Colorless) requiredColors.push(color);
+  });
+
+  return { requiredColors, hybridColors };
+};
+
 const isCreature = (card: CardInterface) => card.front.cardTypes?.includes(CardType.Creature);
+
+const draftableCards = (cards: CardInterface[], allCards: CardInterface[]) =>
+  getVariantGroups(cards, allCards)
+    .map(group => group[0])
+    .filter(card => {
+      const types = card.front.cardTypes || [];
+      return (
+        !types.includes(CardType.Token) &&
+        !types.includes(CardType.Emblem) &&
+        !types.includes(CardType.BasicLand) &&
+        !(
+          card.rarity === RarityType.Common &&
+          types.includes(CardType.Land) &&
+          /\bcolony\b/i.test(card.front.cardSubTypes || '')
+        )
+      );
+    });
+
+export const getDraftPoolSummary = (
+  cards: CardInterface[],
+  allCards: CardInterface[] = cards,
+): DraftPoolSummary => {
+  const counts = draftableCards(cards, allCards).reduce(
+    (summary, card) => {
+      if (card.rarity === RarityType.Common) summary.commons += 1;
+      if (card.rarity === RarityType.Uncommon) summary.uncommons += 1;
+      if (card.rarity === RarityType.Rare) summary.rares += 1;
+      if (card.rarity === RarityType.MythicRare) summary.mythics += 1;
+      summary.total += 1;
+      return summary;
+    },
+    { commons: 0, uncommons: 0, rares: 0, mythics: 0, total: 0, warnings: [] as string[] },
+  );
+  const warnings: string[] = [];
+  const highRarityCount = counts.rares + counts.mythics;
+  if (highRarityCount < REQUIRED_RARES_AND_MYTHICS) {
+    warnings.push(
+      `Rares and mythics: ${highRarityCount} available for ${REQUIRED_RARES_AND_MYTHICS} rare/mythic slots.`,
+    );
+  }
+  if (counts.uncommons < REQUIRED_UNCOMMONS) {
+    warnings.push(
+      `Uncommons: ${counts.uncommons} available for ${TOTAL_PACKS * 4} slots at 2 copies each.`,
+    );
+  }
+  if (counts.commons < REQUIRED_COMMONS) {
+    warnings.push(
+      `Commons: ${counts.commons} available for ${TOTAL_PACKS * 9} slots at 4 copies each.`,
+    );
+  }
+  counts.warnings = warnings;
+  return counts;
+};
+
+const recordPack = (pack: CardInterface[], usage: Map<string, number>) => {
+  pack.forEach(card => {
+    const types = card.front.cardTypes || [];
+    if (
+      types.includes(CardType.BasicLand) ||
+      (types.includes(CardType.Land) && /\bcolony\b/i.test(card.front.cardSubTypes || ''))
+    ) {
+      return;
+    }
+    if (
+      card.rarity !== RarityType.Rare &&
+      card.rarity !== RarityType.MythicRare &&
+      card.rarity !== RarityType.Uncommon &&
+      card.rarity !== RarityType.Common
+    ) {
+      return;
+    }
+    usage.set(card.uuid, (usage.get(card.uuid) ?? 0) + 1);
+  });
+};
+
+export const generateDraftPacks = (
+  cards: CardInterface[],
+  allCards: CardInterface[],
+  random: () => number,
+): CardInterface[][][] => {
+  const sourceCards = cards.length ? cards : allCards;
+  const usage = new Map<string, number>();
+  const generatedPacks: CardInterface[][][] = [];
+  for (let round = 0; round < TOTAL_ROUNDS; round += 1) {
+    generatedPacks.push(
+      Array.from({ length: PLAYER_COUNT }, () => {
+        const constraints: PackConstraints = { usage, maxCopies: MAX_COPIES };
+        const pack = openSamplePack(sourceCards, allCards, random, constraints).cards.map(
+          entry => entry.card,
+        );
+        recordPack(pack, usage);
+        const fallbackPool = sourceCards.length ? sourceCards : allCards;
+        while (pack.length < PICKS_PER_ROUND && fallbackPool.length) {
+          const constrainedFallback = fallbackPool.filter(card => {
+            const maxCopies = MAX_COPIES[card.rarity];
+            return maxCopies === undefined || (usage.get(card.uuid) ?? 0) < maxCopies;
+          });
+          const candidates = constrainedFallback.length ? constrainedFallback : fallbackPool;
+          pack.push(candidates[randomIndex(candidates.length, random)]);
+          recordPack([pack[pack.length - 1]], usage);
+        }
+        return pack;
+      }),
+    );
+  }
+  return generatedPacks;
+};
 
 const openDraftPacks = (
   cards: CardInterface[],
   allCards: CardInterface[],
   random: () => number,
-): CardInterface[][] =>
-  Array.from({ length: PLAYER_COUNT }, () => {
-    const pack = openSamplePack(cards, allCards, random).cards.map(entry => entry.card);
-    const fallbackPool = cards.length ? cards : allCards;
-    while (pack.length < PICKS_PER_ROUND && fallbackPool.length) {
-      pack.push(fallbackPool[randomIndex(fallbackPool.length, random)]);
-    }
-    return pack;
-  });
+): { packs: CardInterface[][][]; pool: DraftPoolSummary } => {
+  const packs = generateDraftPacks(cards, allCards, random);
+  return { packs, pool: getDraftPoolSummary(cards.length ? cards : allCards, allCards) };
+};
 
 const directionFor = (round: DraftRound): DraftDirection =>
   round === 2 ? 'counter-clockwise' : 'clockwise';
@@ -84,7 +230,23 @@ const colorCounts = (cards: CardInterface[]) => {
 const isLegalCard = (card: CardInterface, drafted: CardInterface[]) => {
   if (!isMulticolored(card)) return true;
   const draftedColors = new Set(colorCounts(drafted).keys());
-  return colorsFor(card).every(color => draftedColors.has(color));
+  const cardColors = colorsFor(card);
+
+  if (draftedColors.size < 2) return true;
+
+  if (isHybridCard(card)) {
+    const { requiredColors, hybridColors } = hybridRequirements(card);
+    return (
+      requiredColors.every(color => draftedColors.has(color)) &&
+      hybridColors.every(colors => colors.some(color => draftedColors.has(color)))
+    );
+  }
+
+  if (cardColors.length > 2) {
+    return cardColors.filter(color => draftedColors.has(color)).length >= 2;
+  }
+
+  return cardColors.every(color => draftedColors.has(color));
 };
 
 const eligibleForColors = (cards: CardInterface[], drafted: CardInterface[]) => {
@@ -132,17 +294,22 @@ export const createDraft = (
   cards: CardInterface[],
   allCards: CardInterface[] = cards,
   random: () => number = Math.random,
-): DraftState => ({
-  round: 1,
-  pick: 1,
-  direction: directionFor(1),
-  packs: openDraftPacks(cards, allCards, random),
-  cards,
-  allCards,
-  userCards: [],
-  botCards: Array.from({ length: PLAYER_COUNT - 1 }, () => []),
-  complete: false,
-});
+): DraftState => {
+  const generated = openDraftPacks(cards, allCards, random);
+  return {
+    round: 1,
+    pick: 1,
+    direction: directionFor(1),
+    packs: generated.packs[0],
+    cards,
+    allCards,
+    userCards: [],
+    botCards: Array.from({ length: PLAYER_COUNT - 1 }, () => []),
+    generatedPacks: generated.packs,
+    pool: generated.pool,
+    complete: false,
+  };
+};
 
 export const selectUserCard = (
   state: DraftState,
@@ -188,7 +355,7 @@ export const selectUserCard = (
       round: nextRound,
       pick: 1,
       direction: directionFor(nextRound),
-      packs: openDraftPacks(state.cards, state.allCards, random),
+      packs: state.generatedPacks[nextRound - 1],
       userCards,
       botCards,
     };

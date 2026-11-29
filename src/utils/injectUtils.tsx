@@ -13,16 +13,41 @@ export const injectForText = (line: string, cardName: string, mechanics: Mechani
   const bulletPrefix = line.match(BULLET_PREFIX);
   const text = bulletPrefix ? `• ${line.slice(bulletPrefix[0].length)}` : line;
 
-  return formatCardText(text, part =>
-    injectManaIcons(
-      // Mechanics go first: long dashes split the text, which would break up [Mechanic -- ref].
-      injectName(injectLongDash(injectMechanics(part, mechanics, cardName)), cardName),
+  return injectManualLineBreaks(
+    formatCardText(text, part =>
+      injectManaIcons(
+        // Mechanics go first: long dashes split the text, which would break up [Mechanic -- ref].
+        injectName(
+          injectLongDash(
+            protectMechanicReferences(injectMechanics(part, mechanics, cardName), mechanics),
+          ),
+          cardName,
+        ),
+      ),
     ),
   );
 };
 
+const injectManualLineBreaks = (text: React.ReactNode): React.ReactNode => {
+  const process = (part: React.ReactNode): React.ReactNode[] => {
+    if (Array.isArray(part)) return part.flatMap(process);
+    if (typeof part !== 'string') {
+      return part == null ? [] : [part];
+    }
+
+    const lines = part.split(/\\n/);
+    return lines.flatMap((line, index) => [
+      ...(index ? [<br key={`line-break-${index}`} />] : []),
+      ...(line ? [line] : []),
+    ]);
+  };
+
+  const result = process(text);
+  return result.length === 1 && typeof result[0] === 'string' ? result[0] : result;
+};
+
 export const injectForFlavour = (line: string, cardName: string) => {
-  return formatCardText(line, part => injectName(part, cardName));
+  return injectManualLineBreaks(formatCardText(line, part => injectName(part, cardName)));
 };
 
 interface InjectFunc {
@@ -309,6 +334,48 @@ export const injectLongDash = (text: string | JSX.Element | (string | JSX.Elemen
     toReplace: /--/,
     toInject: '—',
   });
+};
+
+const protectMechanicReferences = (
+  text: string | JSX.Element | (string | JSX.Element)[],
+  mechanics: MechanicInterface[],
+) => {
+  const names = mechanics
+    .map(mechanic => mechanic.name.trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+    .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+
+  const mechanicReference = names.length ? `(?:${names.join('|')})\\s+[-+]?\\d+(?=\\s|\\.|$)` : '';
+  const numberedPhrase = `[\\p{L}]+\\s+[-+]?\\d+(?=\\s)`;
+  const numberedSentence = `[\\p{L}]+\\s+[-+]?\\d+\\.`;
+  const reference = new RegExp(
+    `(?<![\\p{L}\\p{N}_])(?:${[mechanicReference, numberedPhrase, numberedSentence]
+      .filter(Boolean)
+      .join('|')})(?![\\p{L}\\p{N}_])`,
+    'giu',
+  );
+  const protect = (part: string): string | JSX.Element | (string | JSX.Element)[] => {
+    const result: (string | JSX.Element)[] = [];
+    let lastIndex = 0;
+    for (const match of part.matchAll(reference)) {
+      const index = match.index ?? 0;
+      if (index > lastIndex) result.push(part.slice(lastIndex, index));
+      result.push(
+        <span key={`${index}-${match[0]}`} style={{ whiteSpace: 'nowrap' }}>
+          {match[0]}
+        </span>,
+      );
+      lastIndex = index + match[0].length;
+    }
+    if (!result.length) return part;
+    if (lastIndex < part.length) result.push(part.slice(lastIndex));
+    return result;
+  };
+
+  return (Array.isArray(text) ? text : [text]).flatMap(part =>
+    typeof part === 'string' ? protect(part) : [part],
+  );
 };
 
 export const injectMechanics = (

@@ -3,8 +3,10 @@ import CardInterface from '../interfaces/CardInterface';
 import { CardType, CardState, RarityType } from '../interfaces/enums';
 import {
   createDraft,
+  generateDraftPacks,
   DraftState,
   getBotPick,
+  getDraftPoolSummary,
   getSortedDraftCards,
   selectUserCard,
 } from './draftSimulator';
@@ -49,6 +51,85 @@ describe('draft simulator', () => {
     expect(draft.packs).toHaveLength(8);
     expect(draft.packs.every(pack => pack.length > 0)).toBe(true);
     expect(draft.userCards).toHaveLength(0);
+  });
+
+  it('limits repeated cards across all generated draft packs', () => {
+    const cards = [
+      ...Array.from({ length: 24 }, (_, index) =>
+        card(`rare-${index}`, `Rare ${index}`, '{1}', RarityType.Rare),
+      ),
+      ...Array.from({ length: 48 }, (_, index) =>
+        card(`uncommon-${index}`, `Uncommon ${index}`, '{1}', RarityType.Uncommon),
+      ),
+      ...Array.from({ length: 60 }, (_, index) =>
+        card(`common-${index}`, `Common ${index}`, '{W}', RarityType.Common),
+      ),
+      card('land', 'Land', '', RarityType.Common, [CardType.BasicLand]),
+    ];
+
+    const packs = generateDraftPacks(cards, cards, () => 0.5).flat();
+    const counts = new Map<string, number>();
+    packs.flat().forEach(entry => counts.set(entry.uuid, (counts.get(entry.uuid) ?? 0) + 1));
+
+    expect(
+      Math.max(
+        ...cards
+          .filter(entry => entry.rarity === RarityType.Rare)
+          .map(entry => counts.get(entry.uuid) ?? 0),
+      ),
+    ).toBe(1);
+    expect(
+      Math.max(
+        ...cards
+          .filter(entry => entry.rarity === RarityType.Uncommon)
+          .map(entry => counts.get(entry.uuid) ?? 0),
+      ),
+    ).toBe(2);
+    expect(
+      Math.max(
+        ...cards
+          .filter(entry => entry.rarity === RarityType.Common && entry.uuid.startsWith('common-'))
+          .map(entry => counts.get(entry.uuid) ?? 0),
+      ),
+    ).toBe(4);
+  });
+
+  it('allows duplicates when a rarity has too few cards for the draft', () => {
+    const cards = [
+      card('rare', 'Rare', '{1}', RarityType.Rare),
+      card('uncommon', 'Uncommon', '{1}', RarityType.Uncommon),
+      card('common', 'Common', '{W}', RarityType.Common),
+      card('land', 'Land', '', RarityType.Common, [CardType.BasicLand]),
+    ];
+
+    const packs = generateDraftPacks(cards, cards, () => 0.5).flat();
+    const count = (uuid: string) => packs.flat().filter(entry => entry.uuid === uuid).length;
+
+    expect(count('rare')).toBeGreaterThan(1);
+    expect(count('uncommon')).toBeGreaterThan(2);
+    expect(count('common')).toBeGreaterThan(4);
+  });
+
+  it('summarizes the draftable pool by rarity', () => {
+    const cards = [
+      card('common', 'Common', '{W}'),
+      card('uncommon', 'Uncommon', '{W}', RarityType.Uncommon),
+      card('rare', 'Rare', '{1}', RarityType.Rare),
+      card('mythic', 'Mythic', '{1}', RarityType.MythicRare),
+    ];
+
+    expect(getDraftPoolSummary(cards, cards)).toEqual({
+      commons: 1,
+      uncommons: 1,
+      rares: 1,
+      mythics: 1,
+      total: 4,
+      warnings: [
+        'Rares and mythics: 2 available for 24 rare/mythic slots.',
+        'Uncommons: 1 available for 96 slots at 2 copies each.',
+        'Commons: 1 available for 216 slots at 4 copies each.',
+      ],
+    });
   });
 
   it('rotates packs clockwise in round one and counter-clockwise in round two', () => {
@@ -96,14 +177,52 @@ describe('draft simulator', () => {
     });
   });
 
-  it('always allows colorless cards and only allows multicolored cards after all colors are present', () => {
+  it('requires all colors for an ordinary multicolored card after two colors are picked', () => {
     const multicolor = card('gold', 'Gold', '{W}{U}', RarityType.Rare);
     const colorless = card('artifact', 'Artifact', '{2}', RarityType.Common, [CardType.Artifact]);
     const white = card('white', 'White', '{W}');
+    const red = card('red', 'Red', '{R}');
     const blue = card('blue', 'Blue', '{U}');
 
-    expect(getBotPick([multicolor, colorless], [white], 1, () => 0)?.uuid).toBe('artifact');
+    expect(getBotPick([multicolor, colorless], [white, red], 1, () => 0)?.uuid).toBe('artifact');
     expect(getBotPick([multicolor], [white, blue], 1, () => 0)?.uuid).toBe('gold');
+  });
+
+  it('allows a two-color hybrid when the bot has either color', () => {
+    const hybrid = card('hybrid', 'Hybrid', '{wu}', RarityType.Rare);
+    const white = card('white', 'White', '{W}');
+
+    expect(getBotPick([hybrid], [white], 1, () => 0)?.uuid).toBe('hybrid');
+  });
+
+  it('allows a mixed-cost hybrid when the bot has one of its colors', () => {
+    const hybrid = card('mixed-hybrid', 'Mixed hybrid', '{w}{ub}', RarityType.Rare);
+    const white = card('white', 'White', '{W}');
+    const blue = card('blue', 'Blue', '{U}');
+
+    expect(getBotPick([hybrid], [white, blue], 1, () => 0)?.uuid).toBe('mixed-hybrid');
+  });
+
+  it('allows a mixed-cost hybrid while the bot has only one color', () => {
+    const hybrid = card('mixed-hybrid', 'Mixed hybrid', '{w}{ub}', RarityType.Rare);
+    const white = card('white', 'White', '{W}');
+
+    expect(getBotPick([hybrid], [white], 1, () => 0)?.uuid).toBe('mixed-hybrid');
+  });
+
+  it('allows a card with more than two colors when the bot has two of its colors', () => {
+    const multicolor = card('three-color', 'Three-color', '{W}{U}{R}', RarityType.Rare);
+    const white = card('white', 'White', '{W}');
+    const blue = card('blue', 'Blue', '{U}');
+
+    expect(getBotPick([multicolor], [white, blue], 1, () => 0)?.uuid).toBe('three-color');
+  });
+
+  it('ignores color requirements for a card with more than two colors when only one color is picked', () => {
+    const multicolor = card('three-color', 'Three-color', '{W}{U}{R}', RarityType.Rare);
+    const white = card('white', 'White', '{W}');
+
+    expect(getBotPick([multicolor], [white], 1, () => 0)?.uuid).toBe('three-color');
   });
 
   it('never uses an ineligible multicolored card as the random fallback', () => {
@@ -111,7 +230,12 @@ describe('draft simulator', () => {
     const offColor = card('red', 'Red', '{R}');
 
     expect(
-      getBotPick([multicolor, offColor], [card('white', 'White', '{W}')], 1, () => 0)?.uuid,
+      getBotPick(
+        [multicolor, offColor],
+        [card('white', 'White', '{W}'), card('red-drafted', 'Red drafted', '{R}')],
+        1,
+        () => 0,
+      )?.uuid,
     ).toBe('red');
   });
 

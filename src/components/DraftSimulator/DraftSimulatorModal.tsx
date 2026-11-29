@@ -113,6 +113,22 @@ const DraftContents = ({
         </div>
       </div>
 
+      <section className={styles.poolSummary} aria-labelledby="draft-pool-heading">
+        <h2 id="draft-pool-heading">Draft pool</h2>
+        <ul aria-label="Draft pool">
+          <li>Commons: {draft.pool.commons} (max 4 copies)</li>
+          <li>Uncommons: {draft.pool.uncommons} (max 2 copies)</li>
+          <li>Rares: {draft.pool.rares} (max 1 copy)</li>
+          <li>Mythics: {draft.pool.mythics} (max 1 copy)</li>
+          <li>Total distinct cards: {draft.pool.total}</li>
+        </ul>
+        {draft.pool.warnings.length > 0 && (
+          <p role="alert">
+            The draft pool is too small; duplicates will be needed. {draft.pool.warnings.join(' ')}
+          </p>
+        )}
+      </section>
+
       {!draft.complete && (
         <>
           <p className={styles.instructions}>

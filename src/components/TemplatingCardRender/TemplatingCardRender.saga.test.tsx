@@ -51,7 +51,13 @@ describe('TemplatingCardRender - saga frame', () => {
     expect(within(first).getByText('II')).toBeInTheDocument();
     expect(within(first).getByText('Draw two cards.')).toBeInTheDocument();
     expect(within(second).getByText('III')).toBeInTheDocument();
-    expect(within(second).getByText('You gain 3 life.')).toBeInTheDocument();
+    expect(
+      within(second).getByText(
+        (_content, element) =>
+          element?.getAttribute('data-step-text') === 'true' &&
+          element.textContent === 'You gain 3 life.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('renders a step without a chapter number', () => {
