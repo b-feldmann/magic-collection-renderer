@@ -43,7 +43,7 @@
 .pool {
   display: grid;
   width: 100%;
-  grid-template-columns: repeat(auto-fill, 150px);
+  grid-template-columns: repeat(auto-fill, 170px);
   justify-content: start;
   gap: 18px 10px;
   margin: 0;
@@ -96,12 +96,12 @@
 }
 
 .pool {
-  grid-template-columns: repeat(auto-fill, 150px);
+  grid-template-columns: repeat(auto-fill, 170px);
   column-gap: 10px;
 }
 
 .pile {
-  min-width: 150px;
+  min-width: 170px;
 }
 
 .pile h3 {
@@ -147,10 +147,10 @@
 
 @media (max-width: 600px) {
   .pack {
-    grid-template-columns: repeat(auto-fill, 110px);
+    grid-template-columns: repeat(auto-fill, 170px);
   }
 
   .pool {
-    grid-template-columns: repeat(auto-fill, 150px);
+    grid-template-columns: repeat(auto-fill, 170px);
   }
 }

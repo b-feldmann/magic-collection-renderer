@@ -13,6 +13,8 @@ import CardHoverPreview from '../CollectionStats/CardHoverPreview';
 import CardRender from '../TemplatingCardRender/index';
 import styles from './DraftSimulatorModal.module.scss';
 
+const CARD_WIDTH = 170;
+
 interface DraftSimulatorModalProps {
   open: boolean;
   onClose: () => void;
@@ -26,7 +28,7 @@ const DraftCard = ({
   onPick,
   collectionNumber,
   collectionSize,
-  width = 150,
+  width = CARD_WIDTH,
 }: {
   card: CardInterface;
   onPick?: () => void;
@@ -145,7 +147,7 @@ const DraftContents = ({
                       card={card}
                       collectionNumber={numbers.get(card.uuid) ?? 0}
                       collectionSize={allCards.length}
-                      width={150}
+                      width={CARD_WIDTH}
                     />
                   </li>
                 ))}
