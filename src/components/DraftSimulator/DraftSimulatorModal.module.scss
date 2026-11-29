@@ -139,14 +139,6 @@
   left: 0;
 }
 
-.pileCards .card > span {
-  position: relative;
-  z-index: 1;
-  display: block;
-  border-radius: 3px;
-  background: #fff;
-}
-
 @media (max-width: 600px) {
   .pack {
     grid-template-columns: repeat(auto-fill, 170px);

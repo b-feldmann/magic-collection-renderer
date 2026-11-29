@@ -29,12 +29,14 @@ const DraftCard = ({
   collectionNumber,
   collectionSize,
   width = CARD_WIDTH,
+  showName = true,
 }: {
   card: CardInterface;
   onPick?: () => void;
   collectionNumber: number;
   collectionSize: number;
   width?: number;
+  showName?: boolean;
 }) => {
   return (
     <CardHoverPreview
@@ -60,7 +62,7 @@ const DraftCard = ({
           collectionNumber={collectionNumber}
           collectionSize={collectionSize}
         />
-        <span>{card.name}</span>
+        {showName && <span>{card.name}</span>}
       </button>
     </CardHoverPreview>
   );
@@ -148,6 +150,7 @@ const DraftContents = ({
                       collectionNumber={numbers.get(card.uuid) ?? 0}
                       collectionSize={allCards.length}
                       width={CARD_WIDTH}
+                      showName={false}
                     />
                   </li>
                 ))}
