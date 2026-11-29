@@ -74,6 +74,10 @@
     cursor: default;
   }
 
+  &[aria-disabled='true']:hover {
+    outline: none;
+  }
+
   :global(.card-render) {
     max-width: 100%;
   }
