@@ -109,6 +109,7 @@
 }
 
 .pileCards {
+  --pile-offset: 64px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -116,10 +117,17 @@
 
 .pileCards > li {
   position: relative;
+  height: var(--pile-offset);
 }
 
-.pileCards > li + li {
-  margin-top: -145px;
+.pileCards > li:last-child {
+  height: 240px;
+}
+
+.pileCards .card {
+  position: absolute;
+  top: 0;
+  left: 0;
 }
 
 .pileCards .card > span {
