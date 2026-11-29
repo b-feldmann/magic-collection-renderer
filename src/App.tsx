@@ -33,6 +33,7 @@ import useLocalStorage from './utils/useLocalStorageHook';
 import ChangeLogModal from './components/ChangeLogModal/ChangeLogModal';
 import BigCardRenderModal from './components/BigCardRenderModal/BigCardRenderModal';
 import SamplePackModal from './components/SamplePack/SamplePackModal';
+import DraftSimulatorModal from './components/DraftSimulator/DraftSimulatorModal';
 import {
   CollectionPdfProgress,
   useCollectionPdfExport,
@@ -87,6 +88,7 @@ const App: React.FC = () => {
   const [cardViewId, setCardViewId] = useState<string>(NO_CARD);
   const [showCardModal, setShowCardModal] = useState<boolean>(false);
   const [showSamplePack, setShowSamplePack] = useState(false);
+  const [showDraftSimulator, setShowDraftSimulator] = useState(false);
   const [cardNameFilter, setCardNameFilter] = useState<string>('');
   const [mechanicsVisible, setMechanicsVisible] = useState(false);
   const [sortBy, setSortBy] = useLocalStorage('mtg-funset:SortBy', SortByType.LastUpdated) as [
@@ -493,6 +495,7 @@ const App: React.FC = () => {
               onDownload={() => downloadCollectionAsJson(visibleCollection)}
               onDownloadPdf={() => pdfExport.start(visibleCollection, filteredCollection)}
               onOpenSamplePack={() => setShowSamplePack(true)}
+              onOpenDraftSimulator={() => setShowDraftSimulator(true)}
               onReload={refresh}
             />
           </aside>
@@ -505,6 +508,12 @@ const App: React.FC = () => {
       <SamplePackModal
         open={showSamplePack}
         onClose={() => setShowSamplePack(false)}
+        cards={visibleCollection}
+        allCards={mergedCollection}
+      />
+      <DraftSimulatorModal
+        open={showDraftSimulator}
+        onClose={() => setShowDraftSimulator(false)}
         cards={visibleCollection}
         allCards={mergedCollection}
       />

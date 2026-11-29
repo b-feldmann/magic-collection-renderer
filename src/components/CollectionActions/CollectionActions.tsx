@@ -29,6 +29,7 @@ interface CollectionActionsProps {
   onDownloadPdf?: () => void;
   onShowStats?: () => void;
   onOpenSamplePack?: () => void;
+  onOpenDraftSimulator?: () => void;
   statsExpanded?: boolean;
   mobile?: boolean;
 }
@@ -44,6 +45,7 @@ const CollectionActions = ({
   onDownloadPdf,
   onShowStats,
   onOpenSamplePack,
+  onOpenDraftSimulator,
   statsExpanded = false,
   mobile = false,
 }: CollectionActionsProps) => {
@@ -103,6 +105,11 @@ const CollectionActions = ({
           onClick={onOpenSamplePack}
         >
           Open sample pack
+        </Button>
+      )}
+      {onOpenDraftSimulator && (
+        <Button className={styles.samplePackButton} onClick={onOpenDraftSimulator}>
+          Draft simulator
         </Button>
       )}
       {onShowStats && (

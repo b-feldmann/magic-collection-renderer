@@ -29,6 +29,7 @@ import MechanicModal from './components/MechanicModal/MechanicModal';
 import ChangeLogModal from './components/ChangeLogModal/ChangeLogModal';
 import BigCardRenderModal from './components/BigCardRenderModal/BigCardRenderModal';
 import SamplePackModal from './components/SamplePack/SamplePackModal';
+import DraftSimulatorModal from './components/DraftSimulator/DraftSimulatorModal';
 import {
   CollectionPdfProgress,
   useCollectionPdfExport,
@@ -69,6 +70,7 @@ const MobileApp: React.FC = () => {
   const [cardViewId, setCardViewId] = useState<string>(NO_CARD);
   const [showCardModal, setShowCardModal] = useState<boolean>(false);
   const [showSamplePack, setShowSamplePack] = useState(false);
+  const [showDraftSimulator, setShowDraftSimulator] = useState(false);
   const [showCardEditor, setShowCardEditor] = useState(false);
   const [mechanicsVisible, setMechanicsVisible] = useState(false);
   const [cardNameFilter, setCardNameFilter] = useState<string>('');
@@ -506,6 +508,7 @@ const MobileApp: React.FC = () => {
             onSwitchUser={nextUser => setCurrentUser(dispatch, nextUser)}
             onDownloadPdf={() => pdfExport.start(visibleCollection, filteredCollection)}
             onOpenSamplePack={() => setShowSamplePack(true)}
+            onOpenDraftSimulator={() => setShowDraftSimulator(true)}
             onReload={refresh}
           />
         </div>
@@ -516,6 +519,13 @@ const MobileApp: React.FC = () => {
         mobile
         open={showSamplePack}
         onClose={() => setShowSamplePack(false)}
+        cards={visibleCollection}
+        allCards={mergedCollection}
+      />
+      <DraftSimulatorModal
+        mobile
+        open={showDraftSimulator}
+        onClose={() => setShowDraftSimulator(false)}
         cards={visibleCollection}
         allCards={mergedCollection}
       />
