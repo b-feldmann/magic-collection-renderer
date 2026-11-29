@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import CardInterface from '../../interfaces/CardInterface';
 import { CardState, CardType, RarityType } from '../../interfaces/enums';
@@ -10,6 +10,14 @@ import DraftSimulatorModal from './DraftSimulatorModal';
 vi.mock('../TemplatingCardRender/index', () => ({
   default: ({ cardID }: { cardID: string }) => <span>{cardID}</span>,
 }));
+
+if (!globalThis.ResizeObserver) {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
 
 const cards = Array.from(
   { length: 20 },
@@ -68,6 +76,21 @@ describe('DraftSimulatorModal', () => {
     expect(within(dialog).getByText('Round 1 · Pick 2 of 15')).toBeInTheDocument();
     expect(within(dialog).getByText('Your drafted cards (1)')).toBeInTheDocument();
     expect(within(dialog).getByRole('list', { name: 'Your drafted cards' })).toBeInTheDocument();
+  });
+
+  it('shows a larger card preview on hover', () => {
+    vi.useFakeTimers();
+    renderModal();
+    const pack = screen.getByRole('list', { name: 'Current pack' });
+    const cardButton = within(pack).getAllByRole('button')[0];
+    const cardName = cardButton.getAttribute('aria-label')!.replace('Pick ', '');
+    act(() => {
+      fireEvent.mouseEnter(cardButton);
+      vi.advanceTimersByTime(150);
+    });
+
+    expect(screen.getByRole('img', { name: `Preview of ${cardName}` })).toBeInTheDocument();
+    vi.useRealTimers();
   });
 
   it('restarts a draft and completes after 45 user picks', () => {

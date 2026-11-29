@@ -106,6 +106,15 @@ describe('draft simulator', () => {
     expect(getBotPick([multicolor], [white, blue], 1, () => 0)?.uuid).toBe('gold');
   });
 
+  it('never uses an ineligible multicolored card as the random fallback', () => {
+    const multicolor = card('gold', 'Gold', '{W}{U}', RarityType.Rare);
+    const offColor = card('red', 'Red', '{R}');
+
+    expect(
+      getBotPick([multicolor, offColor], [card('white', 'White', '{W}')], 1, () => 0)?.uuid,
+    ).toBe('red');
+  });
+
   it('prefers creatures from round two while the creature ratio is below 60 percent', () => {
     const drafted = [card('spell', 'Spell', '{1}', RarityType.Rare, [CardType.Sorcery])];
     const creature = card('creature', 'Creature', '{1}', RarityType.Common);

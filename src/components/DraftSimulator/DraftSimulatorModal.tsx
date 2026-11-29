@@ -1,16 +1,14 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Button from 'antd/es/button';
 import Modal from 'antd/es/modal';
 import CardInterface from '../../interfaces/CardInterface';
-import { Store } from '../../store';
-import { getImage } from '../../actions/imageActions';
-import { getLoadingImageSlots } from '../../utils/cardImages';
 import {
   createDraft,
   DraftState,
   getSortedDraftCards,
   selectUserCard,
 } from '../../utils/draftSimulator';
+import CardHoverPreview from '../CollectionStats/CardHoverPreview';
 import CardRender from '../TemplatingCardRender/index';
 import styles from './DraftSimulatorModal.module.scss';
 
@@ -33,32 +31,33 @@ const DraftCard = ({
   collectionNumber: number;
   collectionSize: number;
 }) => {
-  const { dispatch } = useContext(Store);
-
-  useEffect(() => {
-    getLoadingImageSlots(card, false).forEach(slot => getImage(dispatch, card, slot));
-  }, [card, dispatch]);
-
   return (
-    <button
-      type="button"
-      className={styles.card}
-      aria-label={onPick ? `Pick ${card.name}` : card.name}
-      onClick={onPick}
-      disabled={!onPick}
+    <CardHoverPreview
+      card={card}
+      collectionNumber={collectionNumber}
+      collectionSize={collectionSize}
+      previewWidth={400}
     >
-      <CardRender
-        containerWidth={150}
-        {...card.front}
-        cardID={card.uuid}
-        rarity={card.rarity}
-        manaCost={card.manaCost}
-        creator={card.creator?.name}
-        collectionNumber={collectionNumber}
-        collectionSize={collectionSize}
-      />
-      <span>{card.name}</span>
-    </button>
+      <button
+        type="button"
+        className={styles.card}
+        aria-label={onPick ? `Pick ${card.name}` : card.name}
+        aria-disabled={onPick ? undefined : true}
+        onClick={onPick}
+      >
+        <CardRender
+          containerWidth={150}
+          {...card.front}
+          cardID={card.uuid}
+          rarity={card.rarity}
+          manaCost={card.manaCost}
+          creator={card.creator?.name}
+          collectionNumber={collectionNumber}
+          collectionSize={collectionSize}
+        />
+        <span>{card.name}</span>
+      </button>
+    </CardHoverPreview>
   );
 };
 

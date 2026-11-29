@@ -81,6 +81,12 @@ const colorCounts = (cards: CardInterface[]) => {
   return counts;
 };
 
+const isLegalCard = (card: CardInterface, drafted: CardInterface[]) => {
+  if (!isMulticolored(card)) return true;
+  const draftedColors = new Set(colorCounts(drafted).keys());
+  return colorsFor(card).every(color => draftedColors.has(color));
+};
+
 const eligibleForColors = (cards: CardInterface[], drafted: CardInterface[]) => {
   const counts = colorCounts(drafted);
   const topColors = [...counts.entries()]
@@ -88,14 +94,11 @@ const eligibleForColors = (cards: CardInterface[], drafted: CardInterface[]) => 
     .slice(0, 2)
     .map(([color]) => color);
   const topColorSet = new Set(topColors);
-  const draftedColors = new Set(counts.keys());
 
   return cards.filter(candidate => {
-    if (isColorless(candidate)) return true;
+    if (!isLegalCard(candidate, drafted)) return false;
+    if (isColorless(candidate) || isMulticolored(candidate)) return true;
     const candidateColors = colorsFor(candidate);
-    if (isMulticolored(candidate)) {
-      return candidateColors.every(color => draftedColors.has(color));
-    }
     return topColorSet.has(candidateColors[0]);
   });
 };
@@ -108,8 +111,10 @@ export const getBotPick = (
 ): CardInterface | undefined => {
   if (!available.length) return undefined;
 
+  const legalCards = available.filter(candidate => isLegalCard(candidate, drafted));
+  if (!legalCards.length) return undefined;
   const preferred = eligibleForColors(available, drafted);
-  const colorCandidates = preferred.length ? preferred : available;
+  const colorCandidates = preferred.length ? preferred : legalCards;
   const draftedCreatureCount = drafted.filter(isCreature).length;
   const shouldPreferCreature =
     round >= 2 && (drafted.length === 0 || draftedCreatureCount / drafted.length < 0.6);
