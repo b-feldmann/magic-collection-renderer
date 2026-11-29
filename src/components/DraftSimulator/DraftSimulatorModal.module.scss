@@ -1,3 +1,11 @@
+.modal {
+  :global(.ant-modal-container) {
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+  }
+}
+
 .content {
   color: #2b4032;
 }
@@ -83,8 +91,6 @@
 .pool {
   grid-template-columns: repeat(auto-fill, 150px);
   column-gap: 10px;
-  max-height: 280px;
-  overflow: auto;
 }
 
 .pile {
@@ -113,7 +119,7 @@
 }
 
 .pileCards > li + li {
-  margin-top: -132px;
+  margin-top: -145px;
 }
 
 .pileCards .card > span {

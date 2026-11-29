@@ -170,8 +170,9 @@ const DraftSimulatorModal = ({
     onCancel={onClose}
     footer={null}
     title="Draft simulator"
-    width={mobile ? '100%' : 'min(1800px, 96vw)'}
+    width={mobile ? '100%' : 'min(2200px, 98vw)'}
     destroyOnHidden
+    className={styles.modal}
   >
     {open && <DraftContents cards={cards} allCards={allCards} onClose={onClose} />}
   </Modal>
