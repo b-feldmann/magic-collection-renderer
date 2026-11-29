@@ -82,6 +82,7 @@
 
 .pool {
   grid-template-columns: repeat(auto-fill, 100px);
+  column-gap: 10px;
   max-height: 280px;
   overflow: auto;
 }
