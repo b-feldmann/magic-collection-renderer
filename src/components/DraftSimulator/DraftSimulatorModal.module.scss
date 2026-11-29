@@ -1,0 +1,95 @@
+.content {
+  color: #2b4032;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.direction {
+  display: block;
+  color: #6f7b6d;
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.instructions {
+  margin: 0 0 12px;
+  color: #6f7b6d;
+  font-size: 13px;
+}
+
+.pack,
+.pool {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  line-height: 1.2;
+  padding: 4px;
+  text-align: center;
+
+  &:not(:disabled):hover,
+  &:not(:disabled):focus-visible {
+    outline: 2px solid #14532d;
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+
+  :global(.card-render) {
+    max-width: 100%;
+  }
+}
+
+.poolSection {
+  margin-top: 18px;
+}
+
+.poolSection h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.pool {
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  max-height: 280px;
+  overflow: auto;
+}
+
+@media (max-width: 600px) {
+  .pack {
+    grid-template-columns: repeat(3, minmax(85px, 1fr));
+  }
+
+  .pool {
+    grid-template-columns: repeat(4, minmax(70px, 1fr));
+  }
+}
