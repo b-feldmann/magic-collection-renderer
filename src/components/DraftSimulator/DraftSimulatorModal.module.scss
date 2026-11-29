@@ -81,14 +81,14 @@
 }
 
 .pool {
-  grid-template-columns: repeat(auto-fill, 100px);
+  grid-template-columns: repeat(auto-fill, 150px);
   column-gap: 10px;
   max-height: 280px;
   overflow: auto;
 }
 
 .pile {
-  min-width: 100px;
+  min-width: 150px;
 }
 
 .pile h3 {
@@ -130,6 +130,6 @@
   }
 
   .pool {
-    grid-template-columns: repeat(auto-fill, 75px);
+    grid-template-columns: repeat(auto-fill, 150px);
   }
 }

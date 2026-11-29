@@ -145,7 +145,7 @@ const DraftContents = ({
                       card={card}
                       collectionNumber={numbers.get(card.uuid) ?? 0}
                       collectionSize={allCards.length}
-                      width={100}
+                      width={150}
                     />
                   </li>
                 ))}
