@@ -32,11 +32,9 @@
 .pool {
   display: grid;
   width: 100%;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  column-gap: clamp(24px, 4vw, 80px);
-  row-gap: 18px;
-  padding-right: clamp(12px, 2vw, 36px);
-  padding-left: clamp(12px, 2vw, 36px);
+  grid-template-columns: repeat(auto-fill, 150px);
+  justify-content: start;
+  gap: 18px 10px;
   margin: 0;
   list-style: none;
 }
@@ -83,18 +81,17 @@
 }
 
 .pool {
-  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  grid-template-columns: repeat(auto-fill, 100px);
   max-height: 280px;
   overflow: auto;
-  column-gap: clamp(16px, 2vw, 36px);
 }
 
 @media (max-width: 600px) {
   .pack {
-    grid-template-columns: repeat(3, minmax(85px, 1fr));
+    grid-template-columns: repeat(auto-fill, 110px);
   }
 
   .pool {
-    grid-template-columns: repeat(4, minmax(70px, 1fr));
+    grid-template-columns: repeat(auto-fill, 75px);
   }
 }
