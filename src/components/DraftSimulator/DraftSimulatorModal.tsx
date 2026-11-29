@@ -26,11 +26,13 @@ const DraftCard = ({
   onPick,
   collectionNumber,
   collectionSize,
+  width = 150,
 }: {
   card: CardInterface;
   onPick?: () => void;
   collectionNumber: number;
   collectionSize: number;
+  width?: number;
 }) => {
   return (
     <CardHoverPreview
@@ -47,7 +49,7 @@ const DraftCard = ({
         onClick={onPick}
       >
         <CardRender
-          containerWidth={150}
+          containerWidth={width}
           {...card.front}
           cardID={card.uuid}
           rarity={card.rarity}
@@ -143,6 +145,7 @@ const DraftContents = ({
                       card={card}
                       collectionNumber={numbers.get(card.uuid) ?? 0}
                       collectionSize={allCards.length}
+                      width={100}
                     />
                   </li>
                 ))}
