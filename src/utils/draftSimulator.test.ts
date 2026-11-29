@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import CardInterface from '../interfaces/CardInterface';
-import { CardType, CardState, ColorType, RarityType } from '../interfaces/enums';
+import { CardType, CardState, RarityType } from '../interfaces/enums';
 import {
   createDraft,
   DraftState,
