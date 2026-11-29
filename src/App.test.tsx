@@ -1,21 +1,21 @@
 import React from 'react';
 import { render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import App, { openMechanicEditor } from './App';
+import App, { openOverCardModal } from './App';
 
 describe('App', () => {
   it('renders without crashing', () => {
     render(<App />);
   });
 
-  it('closes the card modal before opening the mechanic editor', () => {
-    const closeCardModal = vi.fn();
-    const openMechanicModal = vi.fn();
+  it('closes the card modal before opening another modal', () => {
+    const setCardModalVisible = vi.fn();
+    const setModalVisible = vi.fn();
 
-    openMechanicEditor(closeCardModal, openMechanicModal);
+    openOverCardModal(setCardModalVisible, setModalVisible);
 
-    expect(closeCardModal).toHaveBeenCalledBefore(openMechanicModal);
-    expect(closeCardModal).toHaveBeenCalledWith(false);
-    expect(openMechanicModal).toHaveBeenCalledWith(true);
+    expect(setCardModalVisible).toHaveBeenCalledBefore(setModalVisible);
+    expect(setCardModalVisible).toHaveBeenCalledWith(false);
+    expect(setModalVisible).toHaveBeenCalledWith(true);
   });
 });

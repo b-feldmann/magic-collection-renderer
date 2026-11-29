@@ -68,12 +68,13 @@ const STATS_CORNER_OVERLAP = 12;
 // below the cards as between the cards and the sidebar.
 const LAST_ROW_GAP = 4;
 
-export const openMechanicEditor = (
-  closeCardModal: (visible: boolean) => void,
-  openMechanicModal: (visible: boolean) => void,
+// The mechanic editor, sample pack and draft simulator open in place of the card modal, not on top.
+export const openOverCardModal = (
+  setCardModalVisible: (visible: boolean) => void,
+  setModalVisible: (visible: boolean) => void,
 ) => {
-  closeCardModal(false);
-  openMechanicModal(true);
+  setCardModalVisible(false);
+  setModalVisible(true);
 };
 
 // Guard so the initial data fetch runs once per app load, not again under
@@ -490,12 +491,14 @@ const App: React.FC = () => {
               currentUser={currentUser}
               users={user}
               onCreate={() => createCard(dispatch, currentUser)}
-              onEditMechanics={() => openMechanicEditor(setShowCardModal, setMechanicsVisible)}
+              onEditMechanics={() => openOverCardModal(setShowCardModal, setMechanicsVisible)}
               onSwitchUser={nextUser => setCurrentUser(dispatch, nextUser)}
               onDownload={() => downloadCollectionAsJson(visibleCollection)}
               onDownloadPdf={() => pdfExport.start(visibleCollection, filteredCollection)}
-              onOpenSamplePack={() => setShowSamplePack(true)}
-              onOpenDraftSimulator={() => setShowDraftSimulator(true)}
+              onOpenSamplePack={() => openOverCardModal(setShowCardModal, setShowSamplePack)}
+              onOpenDraftSimulator={() =>
+                openOverCardModal(setShowCardModal, setShowDraftSimulator)
+              }
               onReload={refresh}
             />
           </aside>

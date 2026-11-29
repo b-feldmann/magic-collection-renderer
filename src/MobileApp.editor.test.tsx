@@ -16,6 +16,7 @@ import { PHONE_LAYOUT_MEDIA_QUERY } from './utils/usePhoneLayout';
 vi.mock('axios');
 vi.mock('./components/TemplatingCardRender/index', () => ({
   NonMemoCardRender: ({ name }: { name: string }) => <div aria-label="Card preview">{name}</div>,
+  default: ({ name }: { name: string }) => <div aria-label="Pack card">{name}</div>,
 }));
 vi.mock('./components/CardCollection/CardCollection', () => ({
   default: ({ cards, editCard }: { cards: CardInterface[]; editCard: (id: string) => void }) => (
@@ -284,5 +285,22 @@ describe('mobile card editing flow', () => {
     expect(screen.queryByRole('region', { name: 'Card editor' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Card preview')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open a' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the sample pack', /Open sample pack/, 'Sample draft pack'],
+    ['the draft simulator', /Draft simulator/, 'Draft simulator'],
+  ])('closes the open card before %s opens', async (_, button, title) => {
+    render(<Example />);
+    openCard();
+    expect(screen.getByLabelText('Card preview')).toBeInTheDocument();
+
+    // The card modal hides the page behind it from the accessibility tree.
+    fireEvent.click(screen.getByRole('button', { name: button, hidden: true }));
+
+    // Matched by title text: antd's test ids give every modal title the same id.
+    expect(await screen.findByText(title, { selector: '.ant-modal-title' })).toBeInTheDocument();
+    // The open card owns a history entry; it goes away when the card modal closes.
+    await waitFor(() => expect(window.history.state).toBeNull());
   });
 });

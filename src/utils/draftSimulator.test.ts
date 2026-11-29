@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import CardInterface from '../interfaces/CardInterface';
-import { CardType, CardState, RarityType } from '../interfaces/enums';
+import { CardType, CardState, ColorType, RarityType } from '../interfaces/enums';
 import {
   createDraft,
   generateDraftPacks,
   DraftState,
   getBotPick,
+  getBotRoleTargets,
+  getColorBreakdown,
+  getMissingBotRoles,
+  getDraftCardList,
   getDraftPoolSummary,
   getSortedDraftCards,
   selectUserCard,
@@ -33,6 +37,20 @@ const card = (
     lastUpdated: 0,
     createdAt: 0,
     state: CardState.Approved,
+  },
+});
+
+const land = (uuid: string, cardText: string[]): CardInterface => {
+  const base = card(uuid, uuid, '', RarityType.Common, [CardType.Land]);
+  return { ...base, front: { ...base.front, cardText } };
+};
+
+const withVotes = (entry: CardInterface, likes: number, dislikes = 0): CardInterface => ({
+  ...entry,
+  meta: {
+    ...entry.meta,
+    likes: Array.from({ length: likes }, (_, index) => `like-${index}`),
+    dislikes: Array.from({ length: dislikes }, (_, index) => `dislike-${index}`),
   },
 });
 
@@ -152,12 +170,10 @@ describe('draft simulator', () => {
     expect(counterClockwise.round).toBe(2);
   });
 
-  it('does not advance when the selected card is not in the user pack', () => {
+  it('ignores a pick of a card that is no longer in the user pack', () => {
     const draft = createDraft(pool(), pool(), () => 0.5);
 
-    expect(() => selectUserCard(draft, 'missing-card', () => 0.5)).toThrow(
-      'Card is not in the user pack',
-    );
+    expect(selectUserCard(draft, 'missing-card', () => 0.5)).toBe(draft);
   });
 
   it('prefers the two strongest colors and then the highest rarity', () => {
@@ -247,6 +263,90 @@ describe('draft simulator', () => {
     expect(getBotPick([spell, creature], drafted, 2, () => 0)?.uuid).toBe('creature');
   });
 
+  describe('role quotas from pack two', () => {
+    const withText = (entry: CardInterface, cardText: string[]): CardInterface => ({
+      ...entry,
+      front: { ...entry.front, cardText },
+    });
+    const removal = (uuid: string, manaCost: string) =>
+      withText(card(uuid, uuid, manaCost, RarityType.Common, [CardType.Instant]), [
+        'Destroy target creature.',
+      ]);
+    const draw = (uuid: string, manaCost: string) =>
+      withText(card(uuid, uuid, manaCost, RarityType.Common, [CardType.Sorcery]), [
+        'Draw two cards.',
+      ]);
+    const flyer = (uuid: string, manaCost: string) => withText(card(uuid, uuid, manaCost), ['Flying']);
+    const fixer = (uuid: string, manaCost: string) =>
+      withText(card(uuid, uuid, manaCost, RarityType.Common, [CardType.Artifact]), [
+        '{T}: Add one mana of any color.',
+      ]);
+    const filled = (colors: [string, string]) => [
+      removal('r1', colors[0]),
+      removal('r2', colors[1]),
+      draw('d1', colors[0]),
+      draw('d2', colors[1]),
+      flyer('e1', colors[0]),
+      flyer('e2', colors[1]),
+      fixer('f1', '{2}'),
+    ];
+
+    it('takes a card for a missing role over a higher rarity from pack two on', () => {
+      const drafted = filled(['{W}', '{U}']).filter(entry => entry.uuid !== 'f1');
+      const rare = card('white-rare', 'White rare', '{W}', RarityType.Rare);
+      const fixing = fixer('fixing', '{2}');
+
+      expect(getBotPick([rare, fixing], drafted, 1, () => 0)?.uuid).toBe('white-rare');
+      expect(getBotPick([rare, fixing], drafted, 2, () => 0)?.uuid).toBe('fixing');
+    });
+
+    it('counts a tag set by hand as the role', () => {
+      const drafted = filled(['{W}', '{U}']).filter(entry => entry.uuid !== 'f1');
+      const rare = card('white-rare', 'White rare', '{W}', RarityType.Rare);
+      const tagged = { ...card('tagged', 'Tagged', '{W}'), tags: ['Fixing'] };
+
+      expect(getBotPick([rare, tagged], drafted, 2, () => 0)?.uuid).toBe('tagged');
+    });
+
+    it('wants 2 removal, 2 card draw, 2 evasion and 1 fixing', () => {
+      expect(getMissingBotRoles(filled(['{W}', '{U}']).slice(0, 6))).toEqual(['Fixing']);
+      expect(getBotRoleTargets([ColorType.White, ColorType.Blue])).toMatchObject({
+        'Creature Removal': 2,
+        Evasion: 2,
+        Fixing: 1,
+      });
+    });
+
+    it('wants 3 removal in red or black, 3 card draw in blue or red and 2 fixing in green', () => {
+      expect(getBotRoleTargets([ColorType.Black, ColorType.Green])).toEqual({
+        'Creature Removal': 3,
+        'Card Draw': 2,
+        Evasion: 2,
+        Fixing: 2,
+      });
+      expect(getBotRoleTargets([ColorType.Blue, ColorType.White])).toEqual({
+        'Creature Removal': 2,
+        'Card Draw': 3,
+        Evasion: 2,
+        Fixing: 1,
+      });
+      expect(getBotRoleTargets([ColorType.Red, ColorType.White])).toMatchObject({
+        'Creature Removal': 3,
+        'Card Draw': 3,
+      });
+      expect(getMissingBotRoles(filled(['{B}', '{G}']))).toEqual(['Creature Removal', 'Fixing']);
+      expect(getMissingBotRoles(filled(['{W}', '{U}']))).toEqual(['Card Draw']);
+    });
+
+    it('goes back to rarity once every role is filled', () => {
+      const drafted = filled(['{W}', '{U}']);
+      const rare = card('white-rare', 'White rare', '{W}', RarityType.Rare);
+      const fixing = fixer('fixing', '{2}');
+
+      expect(getBotPick([rare, fixing], drafted, 2, () => 0)?.uuid).toBe('white-rare');
+    });
+  });
+
   it('falls back to a random available card when no preference is possible', () => {
     const available = [card('first', 'First', '{W}'), card('second', 'Second', '{U}')];
 
@@ -279,5 +379,146 @@ describe('draft simulator', () => {
     expect(draft.complete).toBe(true);
     expect(draft.userCards).toHaveLength(45);
     expect(draft.round).toBe(3);
+  });
+
+  it('takes the highest rarity of any color while it has no colors yet', () => {
+    const mythic = card('red-mythic', 'Red mythic', '{R}', RarityType.MythicRare);
+    const artifact = card('artifact', 'Artifact', '{2}', RarityType.Common, [CardType.Artifact]);
+
+    expect(getBotPick([mythic, artifact], [], 1, () => 0)?.uuid).toBe('red-mythic');
+  });
+
+  it('stays open for its first picks before committing to two colors', () => {
+    const drafted = [card('white', 'White', '{W}'), card('blue', 'Blue', '{U}')];
+    const redRare = card('red-rare', 'Red rare', '{R}', RarityType.Rare);
+    const whiteCommon = card('white-common', 'White common', '{W}');
+
+    expect(getBotPick([redRare, whiteCommon], drafted, 1, () => 0)?.uuid).toBe('red-rare');
+    expect(
+      getBotPick([redRare, whiteCommon], [...drafted, card('w2', 'W2', '{W}')], 1, () => 0)?.uuid,
+    ).toBe('white-common');
+  });
+
+  it('still picks a card when nothing in the pack fits its colors', () => {
+    const drafted = [card('red', 'Red', '{R}'), card('green', 'Green', '{G}')];
+    const whiteBlue = card('wu', 'White-blue', '{W}{U}', RarityType.Rare);
+    const redWhite = card('rw', 'Red-white', '{R}{W}');
+
+    expect(getBotPick([whiteBlue], drafted, 1, () => 0)?.uuid).toBe('wu');
+    // The card sharing a color wins over the higher-rarity card sharing none.
+    expect(getBotPick([whiteBlue, redWhite], drafted, 1, () => 0)?.uuid).toBe('rw');
+  });
+
+  it('treats a land that makes two colors like a multicolored card', () => {
+    const drafted = [
+      card('white', 'White', '{W}'),
+      card('blue', 'Blue', '{U}'),
+      card('w2', 'W2', '{W}'),
+    ];
+    const fitting = land('wu-land', ['{T}: Add {W} or {U}.']);
+    const offColor = land('rg-land', ['{T}: Add {R} or {G}.']);
+    const red = card('red', 'Red', '{R}');
+
+    expect(getBotPick([fitting, red], drafted, 1, () => 0)?.uuid).toBe('wu-land');
+    expect(getBotPick([offColor, red], drafted, 1, () => 0)?.uuid).toBe('red');
+  });
+
+  it('breaks rarity ties with the card votes', () => {
+    const liked = withVotes(card('liked', 'Liked', '{W}'), 3);
+    const disliked = withVotes(card('disliked', 'Disliked', '{W}'), 3, 5);
+    const plain = card('plain', 'Plain', '{W}');
+
+    expect(getBotPick([disliked, plain, liked], [], 1, () => 0)?.uuid).toBe('liked');
+  });
+
+  it('gives every bot a card on every pick', () => {
+    const costs = ['{W}{U}', '{U}{B}', '{B}{R}', '{R}{G}', '{G}{W}', '{W}{B}', '{U}{R}', '{B}{G}'];
+    const goldPool = [
+      ...costs.flatMap((cost, color) =>
+        Array.from({ length: 8 }, (_, index) =>
+          card(`gold-${color}-${index}`, `Gold ${color}-${index}`, cost),
+        ),
+      ),
+      ...Array.from({ length: 30 }, (_, index) =>
+        card(`uncommon-${index}`, `Uncommon ${index}`, '{W}{U}', RarityType.Uncommon),
+      ),
+      ...Array.from({ length: 30 }, (_, index) =>
+        card(`rare-${index}`, `Rare ${index}`, '{B}{G}', RarityType.Rare),
+      ),
+    ];
+    let seed = 1;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    let draft = createDraft(goldPool, goldPool, random);
+    while (!draft.complete) draft = selectUserCard(draft, draft.packs[0][0].uuid, random);
+
+    expect(draft.botCards.map(cards => cards.length)).toEqual(Array(7).fill(45));
+  });
+
+  it('never fills packs with tokens, emblems or basic lands', () => {
+    const cards = [
+      card('common', 'Common', '{W}'),
+      card('token', 'Token', '', RarityType.Common, [CardType.Token]),
+      card('emblem', 'Emblem', '', RarityType.Common, [CardType.Emblem]),
+      card('basic', 'Plains', '', RarityType.Common, [CardType.BasicLand]),
+    ];
+    const packs = generateDraftPacks(cards, cards, () => 0.5);
+    const fillers = packs.flat(2).filter(entry => !['common', 'basic'].includes(entry.uuid));
+
+    expect(fillers).toEqual([]);
+    // The basic land only takes the land slot, once per pack.
+    packs.flat().forEach(pack => {
+      expect(pack.filter(entry => entry.uuid === 'basic')).toHaveLength(1);
+    });
+  });
+
+  it('opens empty packs when nothing in the pool can be drafted', () => {
+    const tokens = [card('token', 'Token', '', RarityType.Common, [CardType.Token])];
+    const draft = createDraft(tokens, tokens, () => 0.5);
+
+    expect(draft.packs[0]).toEqual([]);
+    expect(selectUserCard(draft, 'token', () => 0.5)).toBe(draft);
+  });
+
+  it('uses an unopened mythic before repeating a rare', () => {
+    const cards = [
+      ...Array.from({ length: 4 }, (_, index) =>
+        card(`rare-${index}`, `Rare ${index}`, '{1}', RarityType.Rare),
+      ),
+      ...Array.from({ length: 20 }, (_, index) =>
+        card(`mythic-${index}`, `Mythic ${index}`, '{1}', RarityType.MythicRare),
+      ),
+    ];
+    const others = [
+      ...Array.from({ length: 48 }, (_, index) =>
+        card(`uncommon-${index}`, `Uncommon ${index}`, '{1}', RarityType.Uncommon),
+      ),
+      ...Array.from({ length: 60 }, (_, index) =>
+        card(`common-${index}`, `Common ${index}`, '{W}', RarityType.Common),
+      ),
+      card('land', 'Land', '', RarityType.Common, [CardType.BasicLand]),
+    ];
+    const packs = generateDraftPacks([...cards, ...others], [...cards, ...others], () => 0.5);
+    const rareSlots = packs.flat().map(pack => pack[0].uuid);
+
+    expect(new Set(rareSlots).size).toBe(cards.length);
+  });
+
+  it('counts drafted cards per color and lists them as text', () => {
+    const cards = [
+      card('w1', 'Knight', '{W}'),
+      card('w2', 'Knight', '{W}'),
+      card('wu', 'Sphinx', '{1}{W}{U}'),
+      card('artifact', 'Golem', '{3}', RarityType.Common, [CardType.Artifact]),
+    ];
+
+    expect(getColorBreakdown(cards)).toEqual([
+      { color: 'white', count: 3 },
+      { color: 'blue', count: 1 },
+      { color: 'colorless', count: 1 },
+    ]);
+    expect(getDraftCardList(cards)).toBe('2 Knight\n1 Golem\n1 Sphinx');
   });
 });

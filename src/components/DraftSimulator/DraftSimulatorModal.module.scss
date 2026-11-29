@@ -100,18 +100,14 @@
   padding: 4px;
   text-align: center;
 
-  &:not(:disabled):hover,
-  &:not(:disabled):focus-visible {
+  &:is(button):hover,
+  &:is(button):focus-visible {
     outline: 2px solid #14532d;
     outline-offset: 2px;
   }
 
-  &[aria-disabled='true'] {
+  &:is(div) {
     cursor: default;
-  }
-
-  &[aria-disabled='true']:hover {
-    outline: none;
   }
 
   :global(.card-render) {
@@ -124,8 +120,121 @@
 }
 
 .poolSection h2 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 16px;
+}
+
+.poolHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+
+.copyResult {
+  color: #6f7b6d;
+  font-size: 12px;
+}
+
+.colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  color: #6f7b6d;
+  font-size: 12px;
+  list-style: none;
+
+  li {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+}
+
+.colorDot {
+  width: 10px;
+  height: 10px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  border-radius: 50%;
+  background: #d9d7da;
+
+  &[data-color='white'] {
+    background: #f4f1e4;
+  }
+
+  &[data-color='blue'] {
+    background: #0456a8;
+  }
+
+  &[data-color='black'] {
+    background: #464e39;
+  }
+
+  &[data-color='red'] {
+    background: #df3619;
+  }
+
+  &[data-color='green'] {
+    background: #26714a;
+  }
+}
+
+.empty {
+  margin: 0 0 12px;
+  color: #8a3d24;
+}
+
+.botSection {
+  margin-top: 24px;
+
+  h2 {
+    margin: 0 0 8px;
+    font-size: 16px;
+  }
+}
+
+.bots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  align-items: start;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  details {
+    padding: 8px 10px;
+    border: 1px solid #e4ebdf;
+    border-radius: 6px;
+  }
+
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  .colors {
+    margin: 6px 0;
+  }
+}
+
+.botCards {
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+
+  li {
+    padding: 1px 0;
+  }
+}
+
+.rarity {
+  color: #6f7b6d;
+  font-size: 12px;
 }
 
 .pool {

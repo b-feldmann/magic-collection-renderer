@@ -5,6 +5,7 @@ import { getHybridColors, getSingleColor } from './getLandColor';
 import { getConvertedManaCost } from './sortAccessors';
 import { openSamplePack, PackConstraints } from './samplePack';
 import { getVariantGroups } from './cardVariants';
+import { getAutomaticCardTags } from './cardTags';
 
 export type DraftDirection = 'clockwise' | 'counter-clockwise';
 export type DraftRound = 1 | 2 | 3;
@@ -164,6 +165,7 @@ export const generateDraftPacks = (
   random: () => number,
 ): CardInterface[][][] => {
   const sourceCards = cards.length ? cards : allCards;
+  const fillerPool = draftableCards(sourceCards, allCards);
   const usage = new Map<string, number>();
   const generatedPacks: CardInterface[][][] = [];
   for (let round = 0; round < TOTAL_ROUNDS; round += 1) {
@@ -174,15 +176,24 @@ export const generateDraftPacks = (
           entry => entry.card,
         );
         recordPack(pack, usage);
-        const fallbackPool = sourceCards.length ? sourceCards : allCards;
-        while (pack.length < PICKS_PER_ROUND && fallbackPool.length) {
-          const constrainedFallback = fallbackPool.filter(card => {
+        // Small pools can't fill every slot; top the pack up with other draftable cards,
+        // preferring ones still under their copy limit and not already in this pack.
+        while (pack.length < PICKS_PER_ROUND && fillerPool.length) {
+          const underLimit = fillerPool.filter(card => {
             const maxCopies = MAX_COPIES[card.rarity];
             return maxCopies === undefined || (usage.get(card.uuid) ?? 0) < maxCopies;
           });
-          const candidates = constrainedFallback.length ? constrainedFallback : fallbackPool;
-          pack.push(candidates[randomIndex(candidates.length, random)]);
-          recordPack([pack[pack.length - 1]], usage);
+          const notInPack = (candidates: CardInterface[]) =>
+            candidates.filter(card => !pack.some(entry => entry.uuid === card.uuid));
+          const candidates = [
+            notInPack(underLimit),
+            underLimit,
+            notInPack(fillerPool),
+            fillerPool,
+          ].find(list => list.length)!;
+          const filler = candidates[randomIndex(candidates.length, random)];
+          pack.push(filler);
+          recordPack([filler], usage);
         }
         return pack;
       }),
@@ -211,10 +222,16 @@ const nextPackIndex = (index: number, direction: DraftDirection) =>
 const rotatePacks = (packs: CardInterface[][], direction: DraftDirection) =>
   packs.map((_, index) => [...packs[nextPackIndex(index, direction)]]);
 
-const pickHighestRarity = (cards: CardInterface[], random: () => number) => {
+// Votes on the card (likes minus dislikes) break ties between cards of the same rarity.
+const cardScore = (card: CardInterface) =>
+  (card.meta?.likes?.length ?? 0) - (card.meta?.dislikes?.length ?? 0);
+
+const pickBest = (cards: CardInterface[], random: () => number) => {
   const highestRarity = Math.max(...cards.map(card => rarityRank(card.rarity)));
   const highest = cards.filter(card => rarityRank(card.rarity) === highestRarity);
-  return highest[randomIndex(highest.length, random)];
+  const bestScore = Math.max(...highest.map(cardScore));
+  const best = highest.filter(card => cardScore(card) === bestScore);
+  return best[randomIndex(best.length, random)];
 };
 
 const colorCounts = (cards: CardInterface[]) => {
@@ -227,6 +244,7 @@ const colorCounts = (cards: CardInterface[]) => {
   return counts;
 };
 
+// Multicolored cards (including lands that make more than one color) need the bot's colors.
 const isLegalCard = (card: CardInterface, drafted: CardInterface[]) => {
   if (!isMulticolored(card)) return true;
   const draftedColors = new Set(colorCounts(drafted).keys());
@@ -249,20 +267,73 @@ const isLegalCard = (card: CardInterface, drafted: CardInterface[]) => {
   return cardColors.every(color => draftedColors.has(color));
 };
 
-const eligibleForColors = (cards: CardInterface[], drafted: CardInterface[]) => {
-  const counts = colorCounts(drafted);
-  const topColors = [...counts.entries()]
+/** The bot's (or player's) two most-picked colors, most picked first. */
+export const getMainColors = (drafted: CardInterface[]): ColorType[] =>
+  [...colorCounts(drafted).entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 2)
     .map(([color]) => color);
-  const topColorSet = new Set(topColors);
 
-  return cards.filter(candidate => {
-    if (!isLegalCard(candidate, drafted)) return false;
+// Bots stay open for their first picks and until they have two colors; then they only take
+// cards in those colors, colorless cards and multicolored cards that fit.
+const BOT_OPEN_PICKS = 3;
+
+const eligibleForColors = (cards: CardInterface[], drafted: CardInterface[]) => {
+  const legalCards = cards.filter(candidate => isLegalCard(candidate, drafted));
+  const topColors = new Set(getMainColors(drafted));
+  if (drafted.length < BOT_OPEN_PICKS || topColors.size < 2) return legalCards;
+
+  return legalCards.filter(candidate => {
     if (isColorless(candidate) || isMulticolored(candidate)) return true;
-    const candidateColors = colorsFor(candidate);
-    return topColorSet.has(candidateColors[0]);
+    return topColors.has(colorsFor(candidate)[0]);
   });
+};
+
+// When nothing in the pack fits, the bot still takes the card that shares most of its colors.
+const closestFit = (cards: CardInterface[], drafted: CardInterface[]) => {
+  const draftedColors = new Set(colorCounts(drafted).keys());
+  const overlap = (card: CardInterface) =>
+    colorsFor(card).filter(color => draftedColors.has(color)).length;
+  const bestOverlap = Math.max(...cards.map(overlap));
+  return cards.filter(card => overlap(card) === bestOverlap);
+};
+
+// Roles a bot fills from pack two on, by the card tags the Limited balance view uses.
+export const BOT_ROLES = ['Creature Removal', 'Card Draw', 'Evasion', 'Fixing'] as const;
+export type BotRole = (typeof BOT_ROLES)[number];
+
+const roleCache = new WeakMap<CardInterface, Set<string>>();
+
+// Tags set on the card plus the ones its rules text implies (saved tags can be out of date).
+const cardRoles = (card: CardInterface): Set<string> => {
+  let roles = roleCache.get(card);
+  if (!roles) {
+    roles = new Set([...(card.tags || []), ...getAutomaticCardTags(card, [])]);
+    roleCache.set(card, roles);
+  }
+  return roles;
+};
+
+/**
+ * How many cards of each role a bot wants: 2 removal, 2 card draw, 2 evasion and 1 fixing.
+ * Red and black want 3 removal, blue and red 3 card draw and green 2 fixing.
+ */
+export const getBotRoleTargets = (mainColors: ColorType[]): Record<BotRole, number> => {
+  const has = (...colors: ColorType[]) => colors.some(color => mainColors.includes(color));
+  return {
+    'Creature Removal': has(ColorType.Red, ColorType.Black) ? 3 : 2,
+    'Card Draw': has(ColorType.Blue, ColorType.Red) ? 3 : 2,
+    Evasion: 2,
+    Fixing: has(ColorType.Green) ? 2 : 1,
+  };
+};
+
+/** The roles the drafted cards don't fill yet for the bot's main colors. */
+export const getMissingBotRoles = (drafted: CardInterface[]): BotRole[] => {
+  const targets = getBotRoleTargets(getMainColors(drafted));
+  return BOT_ROLES.filter(
+    role => drafted.filter(card => cardRoles(card).has(role)).length < targets[role],
+  );
 };
 
 export const getBotPick = (
@@ -274,20 +345,21 @@ export const getBotPick = (
   if (!available.length) return undefined;
 
   const legalCards = available.filter(candidate => isLegalCard(candidate, drafted));
-  if (!legalCards.length) return undefined;
+  if (!legalCards.length) return pickBest(closestFit(available, drafted), random);
   const preferred = eligibleForColors(available, drafted);
   const colorCandidates = preferred.length ? preferred : legalCards;
+  // From pack two on, a card that fills a missing role beats one that doesn't.
+  const missingRoles = round >= 2 ? getMissingBotRoles(drafted) : [];
+  const roleCandidates = colorCandidates.filter(candidate =>
+    missingRoles.some(role => cardRoles(candidate).has(role)),
+  );
+  const candidates = roleCandidates.length ? roleCandidates : colorCandidates;
   const draftedCreatureCount = drafted.filter(isCreature).length;
   const shouldPreferCreature =
     round >= 2 && (drafted.length === 0 || draftedCreatureCount / drafted.length < 0.6);
-  const creatureCandidates = shouldPreferCreature
-    ? colorCandidates.filter(isCreature)
-    : colorCandidates;
+  const creatureCandidates = shouldPreferCreature ? candidates.filter(isCreature) : candidates;
 
-  return pickHighestRarity(
-    creatureCandidates.length ? creatureCandidates : colorCandidates,
-    random,
-  );
+  return pickBest(creatureCandidates.length ? creatureCandidates : candidates, random);
 };
 
 export const createDraft = (
@@ -319,7 +391,8 @@ export const selectUserCard = (
   if (state.complete) return state;
   const userPack = state.packs[0];
   const selectedIndex = userPack.findIndex(card => card.uuid === cardUuid);
-  if (selectedIndex < 0) throw new Error('Card is not in the user pack');
+  // A stale click (e.g. a fast double-click) can name a card that has already been passed on.
+  if (selectedIndex < 0) return state;
 
   const packs = state.packs.map(pack => [...pack]);
   const selected = packs[0].splice(selectedIndex, 1)[0];
@@ -380,3 +453,39 @@ export const getSortedDraftCards = (cards: CardInterface[]) =>
     if (colorDifference) return colorDifference;
     return a.front.name.localeCompare(b.front.name);
   });
+
+const BREAKDOWN_COLORS = [
+  ColorType.White,
+  ColorType.Blue,
+  ColorType.Black,
+  ColorType.Red,
+  ColorType.Green,
+  ColorType.Colorless,
+];
+
+/**
+ * How many drafted cards are in each color. A multicolored card counts once for each of its
+ * colors; colors without cards are left out.
+ */
+export const getColorBreakdown = (
+  cards: CardInterface[],
+): { color: ColorType; count: number }[] => {
+  const counts = new Map<ColorType, number>();
+  cards.forEach(card => {
+    const colors = isColorless(card) ? [ColorType.Colorless] : colorsFor(card);
+    colors.forEach(color => counts.set(color, (counts.get(color) ?? 0) + 1));
+  });
+  return BREAKDOWN_COLORS.flatMap(color => {
+    const count = counts.get(color) ?? 0;
+    return count ? [{ color, count }] : [];
+  });
+};
+
+/** The drafted cards as a plain-text list ("2 Card name" per line), sorted like the piles. */
+export const getDraftCardList = (cards: CardInterface[]): string => {
+  const counts = new Map<string, number>();
+  getSortedDraftCards(cards).forEach(card =>
+    counts.set(card.name, (counts.get(card.name) ?? 0) + 1),
+  );
+  return [...counts.entries()].map(([name, count]) => `${count} ${name}`).join('\n');
+};

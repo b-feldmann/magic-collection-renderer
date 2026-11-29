@@ -507,8 +507,14 @@ const MobileApp: React.FC = () => {
             }}
             onSwitchUser={nextUser => setCurrentUser(dispatch, nextUser)}
             onDownloadPdf={() => pdfExport.start(visibleCollection, filteredCollection)}
-            onOpenSamplePack={() => setShowSamplePack(true)}
-            onOpenDraftSimulator={() => setShowDraftSimulator(true)}
+            onOpenSamplePack={() => {
+              setShowCardModal(false);
+              setShowSamplePack(true);
+            }}
+            onOpenDraftSimulator={() => {
+              setShowCardModal(false);
+              setShowDraftSimulator(true);
+            }}
             onReload={refresh}
           />
         </div>

@@ -111,24 +111,33 @@ export const openSamplePack = (
   // Colony and basic lands only ever fill the land slot.
   const others = pool.filter(card => !isBasicLand(card) && !isColonyLand(card));
   const ofRarity = (rarity: RarityType) => others.filter(card => card.rarity === rarity);
-  const constrained = (candidateCards: CardInterface[], rarity: RarityType) => {
+  // Cards still under their copy limit; without constraints, every card is.
+  const underLimit = (candidateCards: CardInterface[], rarity: RarityType) => {
     const maxCopies = constraints?.maxCopies[rarity];
     if (maxCopies === undefined || !constraints) return candidateCards;
-    const available = candidateCards.filter(
-      card => (constraints.usage.get(card.uuid) ?? 0) < maxCopies,
-    );
+    return candidateCards.filter(card => (constraints.usage.get(card.uuid) ?? 0) < maxCopies);
+  };
+  // When every card of a rarity is at its limit, repeating one beats an empty slot.
+  const constrained = (candidateCards: CardInterface[], rarity: RarityType) => {
+    const available = underLimit(candidateCards, rarity);
     return available.length ? available : candidateCards;
   };
+  const freshRares = underLimit(ofRarity(RarityType.Rare), RarityType.Rare);
+  const freshMythics = underLimit(ofRarity(RarityType.MythicRare), RarityType.MythicRare);
   const rares = constrained(ofRarity(RarityType.Rare), RarityType.Rare);
   const mythics = constrained(ofRarity(RarityType.MythicRare), RarityType.MythicRare);
   const uncommons = constrained(ofRarity(RarityType.Uncommon), RarityType.Uncommon);
   const commons = constrained(ofRarity(RarityType.Common), RarityType.Common);
   const shortfalls: string[] = [];
 
-  // The rare slot: a mythic about one time in eight, or whenever the set has no rares yet.
+  // The rare slot: a mythic about one time in eight, or whenever the set has no rares yet. A rare
+  // or mythic that has used up its copies is only repeated when the other kind has none left.
   const rollsMythic = random() < MYTHIC_CHANCE;
+  const prefersMythic = rollsMythic
+    ? freshMythics.length > 0 || freshRares.length === 0
+    : freshRares.length === 0 && freshMythics.length > 0;
   const rareSlot: PackCard[] = [];
-  if (mythics.length && (rollsMythic || !rares.length)) {
+  if (mythics.length && (prefersMythic || !rares.length)) {
     rareSlot.push({ card: shuffle(mythics, random)[0], slot: 'Mythic Rare' });
   } else if (rares.length) {
     rareSlot.push({ card: shuffle(rares, random)[0], slot: 'Rare' });

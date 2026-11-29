@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import CardInterface from '../../interfaces/CardInterface';
 import { CardState, CardType, RarityType } from '../../interfaces/enums';
@@ -49,12 +49,16 @@ const store: StoreType = {
   dispatch: () => {},
 };
 
-const renderModal = () =>
+const renderModal = (onClose = vi.fn()) =>
   render(
     <Store.Provider value={store}>
-      <DraftSimulatorModal open onClose={vi.fn()} cards={cards} allCards={cards} />
+      <DraftSimulatorModal open onClose={onClose} cards={cards} allCards={cards} />
     </Store.Provider>,
   );
+
+// The toolbar button; the modal's own X button is labelled "Close" too.
+const closeButton = () =>
+  screen.getByText('Close', { selector: 'button > span' }).closest('button')!;
 
 describe('DraftSimulatorModal', () => {
   it('shows the current pack and requires a card selection before advancing', () => {
@@ -99,7 +103,7 @@ describe('DraftSimulatorModal', () => {
     vi.useRealTimers();
   });
 
-  it('restarts a draft and completes after 45 user picks', () => {
+  it('completes after 45 user picks, shows the bot drafts and restarts after asking', async () => {
     renderModal();
     const dialog = screen.getByRole('dialog', { name: 'Draft simulator' });
 
@@ -110,8 +114,79 @@ describe('DraftSimulatorModal', () => {
     expect(within(dialog).getByText('Draft complete')).toBeInTheDocument();
     expect(within(dialog).getByText('Your drafted cards (45)')).toBeInTheDocument();
 
+    const bots = within(dialog).getByRole('list', { name: 'Bot drafts' });
+    expect(within(bots).getAllByText(/\(45 cards\)/)).toHaveLength(7);
+
     fireEvent.click(within(dialog).getByRole('button', { name: 'Restart draft' }));
-    expect(within(dialog).getByText('Round 1 · Pick 1 of 15')).toBeInTheDocument();
+    const restartButtons = await screen.findAllByRole('button', { name: 'Restart draft' });
+    fireEvent.click(restartButtons[restartButtons.length - 1]);
+    await waitFor(() =>
+      expect(within(dialog).getByText('Round 1 · Pick 1 of 15')).toBeInTheDocument(),
+    );
     expect(within(dialog).getByText('Your drafted cards (0)')).toBeInTheDocument();
+  });
+
+  it('closes right away before the first pick', () => {
+    const onClose = vi.fn();
+    renderModal(onClose);
+
+    fireEvent.click(closeButton());
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before closing a draft with picks', async () => {
+    const onClose = vi.fn();
+    renderModal(onClose);
+    const pack = screen.getByRole('list', { name: 'Current pack' });
+    fireEvent.click(within(pack).getAllByRole('button')[0]);
+
+    fireEvent.click(closeButton());
+    // antd puts the confirm title in two elements.
+    expect(await screen.findAllByText('Discard this draft?')).not.toHaveLength(0);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep drafting' }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText('Round 1 · Pick 2 of 15')).toBeInTheDocument();
+
+    fireEvent.click(closeButton());
+    const confirmButtons = await screen.findAllByRole('button', { name: 'Close draft' });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('shows the colors of the drafted cards and copies them as a list', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    renderModal();
+    const copy = screen.getByRole('button', { name: 'Copy card list' });
+    expect(copy).toBeDisabled();
+
+    const pack = screen.getByRole('list', { name: 'Current pack' });
+    const picked = within(pack).getAllByRole('button')[0].getAttribute('aria-label')!;
+    fireEvent.click(within(pack).getAllByRole('button')[0]);
+
+    const colors = screen.getByRole('list', { name: 'Colors of your drafted cards' });
+    expect(colors).toHaveTextContent(/(White|Green) 1/);
+    fireEvent.click(copy);
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Card list copied.');
+    expect(writeText).toHaveBeenCalledWith(`1 ${picked.replace('Pick ', '')}`);
+  });
+
+  it('explains when there are no draftable cards', () => {
+    const tokens = cards.map(card => ({
+      ...card,
+      front: { ...card.front, cardTypes: [CardType.Token] },
+    }));
+    render(
+      <Store.Provider value={store}>
+        <DraftSimulatorModal open onClose={vi.fn()} cards={tokens} allCards={tokens} />
+      </Store.Provider>,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('There are no draftable cards');
+    expect(screen.queryByRole('list', { name: 'Current pack' })).not.toBeInTheDocument();
   });
 });
