@@ -76,6 +76,7 @@ describe('DraftSimulatorModal', () => {
     expect(within(dialog).getByText('Round 1 · Pick 2 of 15')).toBeInTheDocument();
     expect(within(dialog).getByText('Your drafted cards (1)')).toBeInTheDocument();
     expect(within(dialog).getByRole('list', { name: 'Your drafted cards' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: /CMC 1/ })).toBeInTheDocument();
   });
 
   it('shows a larger card preview on hover', () => {

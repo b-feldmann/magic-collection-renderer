@@ -8,6 +8,7 @@ import {
   getSortedDraftCards,
   selectUserCard,
 } from '../../utils/draftSimulator';
+import { getConvertedManaCost } from '../../utils/sortAccessors';
 import CardHoverPreview from '../CollectionStats/CardHoverPreview';
 import CardRender from '../TemplatingCardRender/index';
 import styles from './DraftSimulatorModal.module.scss';
@@ -72,6 +73,13 @@ const DraftContents = ({
 }) => {
   const [draft, setDraft] = useState<DraftState>(() => createDraft(cards, allCards));
   const sortedCards = getSortedDraftCards(draft.userCards);
+  const piles = sortedCards.reduce<Map<number, CardInterface[]>>((groups, card) => {
+    const cmc = getConvertedManaCost(card.manaCost);
+    const pile = groups.get(cmc) ?? [];
+    pile.push(card);
+    groups.set(cmc, pile);
+    return groups;
+  }, new Map());
   const numbers = new Map(allCards.map((card, index) => [card.uuid, index + 1]));
 
   const pickCard = (cardUuid: string) => {
@@ -123,13 +131,22 @@ const DraftContents = ({
       <section className={styles.poolSection} aria-labelledby="drafted-cards-heading">
         <h2 id="drafted-cards-heading">Your drafted cards ({sortedCards.length})</h2>
         <ul className={styles.pool} aria-label="Your drafted cards">
-          {sortedCards.map((card, index) => (
-            <li key={`${card.uuid}-${index}`}>
-              <DraftCard
-                card={card}
-                collectionNumber={numbers.get(card.uuid) ?? 0}
-                collectionSize={allCards.length}
-              />
+          {[...piles.entries()].map(([cmc, pile]) => (
+            <li key={cmc} className={styles.pile}>
+              <h3>
+                CMC {cmc} <span>({pile.length})</span>
+              </h3>
+              <ul className={styles.pileCards} aria-label={`CMC ${cmc} cards`}>
+                {pile.map((card, index) => (
+                  <li key={`${card.uuid}-${index}`}>
+                    <DraftCard
+                      card={card}
+                      collectionNumber={numbers.get(card.uuid) ?? 0}
+                      collectionSize={allCards.length}
+                    />
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
         </ul>

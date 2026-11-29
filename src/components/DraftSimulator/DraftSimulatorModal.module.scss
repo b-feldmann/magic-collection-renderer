@@ -86,6 +86,31 @@
   overflow: auto;
 }
 
+.pile {
+  min-width: 100px;
+}
+
+.pile h3 {
+  margin: 0 0 6px;
+  color: #6f7b6d;
+  font-size: 12px;
+  text-align: center;
+}
+
+.pile h3 span {
+  font-weight: 400;
+}
+
+.pileCards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pileCards > li + li {
+  margin-top: -42px;
+}
+
 @media (max-width: 600px) {
   .pack {
     grid-template-columns: repeat(auto-fill, 110px);
