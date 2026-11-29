@@ -83,6 +83,9 @@ const hybridRequirements = (card: CardInterface) => {
   return { requiredColors, hybridColors };
 };
 
+const isRareOrMythic = (card: CardInterface) =>
+  card.rarity === RarityType.Rare || card.rarity === RarityType.MythicRare;
+
 const isCreature = (card: CardInterface) => card.front.cardTypes?.includes(CardType.Creature);
 
 const draftableCards = (cards: CardInterface[], allCards: CardInterface[]) =>
@@ -299,7 +302,13 @@ const closestFit = (cards: CardInterface[], drafted: CardInterface[]) => {
 };
 
 // Roles a bot fills from pack two on, by the card tags the Limited balance view uses.
-export const BOT_ROLES = ['Creature Removal', 'Card Draw', 'Evasion', 'Fixing'] as const;
+export const BOT_ROLES = [
+  'Creature Removal',
+  'Card Draw',
+  'Evasion',
+  'Fixing',
+  'Mana Sink',
+] as const;
 export type BotRole = (typeof BOT_ROLES)[number];
 
 const roleCache = new WeakMap<CardInterface, Set<string>>();
@@ -315,8 +324,8 @@ const cardRoles = (card: CardInterface): Set<string> => {
 };
 
 /**
- * How many cards of each role a bot wants: 2 removal, 2 card draw, 2 evasion and 1 fixing.
- * Red and black want 3 removal, blue and red 3 card draw and green 2 fixing.
+ * How many cards of each role a bot wants: 2 removal, 2 card draw, 2 evasion, 1 fixing and
+ * 1 mana sink. Red and black want 3 removal, blue and red 3 card draw and green 2 fixing.
  */
 export const getBotRoleTargets = (mainColors: ColorType[]): Record<BotRole, number> => {
   const has = (...colors: ColorType[]) => colors.some(color => mainColors.includes(color));
@@ -325,6 +334,7 @@ export const getBotRoleTargets = (mainColors: ColorType[]): Record<BotRole, numb
     'Card Draw': has(ColorType.Blue, ColorType.Red) ? 3 : 2,
     Evasion: 2,
     Fixing: has(ColorType.Green) ? 2 : 1,
+    'Mana Sink': 1,
   };
 };
 
@@ -348,10 +358,14 @@ export const getBotPick = (
   if (!legalCards.length) return pickBest(closestFit(available, drafted), random);
   const preferred = eligibleForColors(available, drafted);
   const colorCandidates = preferred.length ? preferred : legalCards;
-  // From pack two on, a card that fills a missing role beats one that doesn't.
+  // From pack two on, a card that fills a missing role beats one that doesn't, but never a rare
+  // or mythic: with one in the pack, only rare and mythic role cards count.
   const missingRoles = round >= 2 ? getMissingBotRoles(drafted) : [];
-  const roleCandidates = colorCandidates.filter(candidate =>
-    missingRoles.some(role => cardRoles(candidate).has(role)),
+  const hasRareOrMythic = colorCandidates.some(isRareOrMythic);
+  const roleCandidates = colorCandidates.filter(
+    candidate =>
+      (!hasRareOrMythic || isRareOrMythic(candidate)) &&
+      missingRoles.some(role => cardRoles(candidate).has(role)),
   );
   const candidates = roleCandidates.length ? roleCandidates : colorCandidates;
   const draftedCreatureCount = drafted.filter(isCreature).length;

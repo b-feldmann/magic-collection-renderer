@@ -842,7 +842,7 @@ updateLog.push({
       type: ChangeLogFeatureType.Added,
       feature: 'Draft Simulator',
       description:
-        'Draft three packs against seven bots. Your picks are sorted into mana value piles with a color count, and you can copy them as a card list. After the draft you can see what each bot drafted. Closing or restarting asks first once you have picked a card.',
+        'Draft three packs against seven bots. Your picks are sorted into mana value piles with a color count, and you can copy them as a card list. After the draft you can see what each bot drafted. From the second pack on, bots look for removal, card draw, evasion, fixing and a mana sink. Closing or restarting asks first once you have picked a card.',
     },
     {
       type: ChangeLogFeatureType.Fixed,

@@ -276,11 +276,14 @@ describe('draft simulator', () => {
       withText(card(uuid, uuid, manaCost, RarityType.Common, [CardType.Sorcery]), [
         'Draw two cards.',
       ]);
-    const flyer = (uuid: string, manaCost: string) => withText(card(uuid, uuid, manaCost), ['Flying']);
+    const flyer = (uuid: string, manaCost: string) =>
+      withText(card(uuid, uuid, manaCost), ['Flying']);
     const fixer = (uuid: string, manaCost: string) =>
       withText(card(uuid, uuid, manaCost, RarityType.Common, [CardType.Artifact]), [
         '{T}: Add one mana of any color.',
       ]);
+    const manaSink = (uuid: string, manaCost: string) =>
+      withText(card(uuid, uuid, manaCost), ['{3}: Put a +1/+1 counter on this creature.']);
     const filled = (colors: [string, string]) => [
       removal('r1', colors[0]),
       removal('r2', colors[1]),
@@ -289,31 +292,58 @@ describe('draft simulator', () => {
       flyer('e1', colors[0]),
       flyer('e2', colors[1]),
       fixer('f1', '{2}'),
+      manaSink('m1', colors[0]),
     ];
 
     it('takes a card for a missing role over a higher rarity from pack two on', () => {
-      const drafted = filled(['{W}', '{U}']).filter(entry => entry.uuid !== 'f1');
-      const rare = card('white-rare', 'White rare', '{W}', RarityType.Rare);
+      const drafted = filled(['{W}', '{W}']).filter(entry => entry.uuid !== 'f1');
       const fixing = fixer('fixing', '{2}');
+      const uncommon = card('white-uncommon', 'White uncommon', '{W}', RarityType.Uncommon);
 
-      expect(getBotPick([rare, fixing], drafted, 1, () => 0)?.uuid).toBe('white-rare');
-      expect(getBotPick([rare, fixing], drafted, 2, () => 0)?.uuid).toBe('fixing');
+      expect(getBotPick([uncommon, fixing], drafted, 1, () => 0)?.uuid).toBe('white-uncommon');
+      expect(getBotPick([uncommon, fixing], drafted, 2, () => 0)?.uuid).toBe('fixing');
+    });
+
+    it('still prefers a rare or mythic over a lower-rarity card for a missing role', () => {
+      const drafted = filled(['{W}', '{W}']).filter(entry => entry.uuid !== 'f1');
+      const rare = card('white-rare', 'White rare', '{W}', RarityType.Rare);
+      const mythic = card('white-mythic', 'White mythic', '{W}', RarityType.MythicRare);
+      const fixing = fixer('fixing', '{2}');
+      const rareFixing = { ...fixer('rare-fixing', '{2}'), rarity: RarityType.Rare };
+
+      expect(getBotPick([mythic, fixing], drafted, 2, () => 0)?.uuid).toBe('white-mythic');
+      // A rare or mythic that fills the role still beats one that doesn't.
+      expect(getBotPick([mythic, rare, rareFixing], drafted, 2, () => 0)?.uuid).toBe('rare-fixing');
     });
 
     it('counts a tag set by hand as the role', () => {
-      const drafted = filled(['{W}', '{U}']).filter(entry => entry.uuid !== 'f1');
-      const rare = card('white-rare', 'White rare', '{W}', RarityType.Rare);
+      const drafted = filled(['{W}', '{W}']).filter(entry => entry.uuid !== 'f1');
+      const uncommon = card('white-uncommon', 'White uncommon', '{W}', RarityType.Uncommon);
       const tagged = { ...card('tagged', 'Tagged', '{W}'), tags: ['Fixing'] };
 
-      expect(getBotPick([rare, tagged], drafted, 2, () => 0)?.uuid).toBe('tagged');
+      expect(getBotPick([uncommon, tagged], drafted, 2, () => 0)?.uuid).toBe('tagged');
     });
 
-    it('wants 2 removal, 2 card draw, 2 evasion and 1 fixing', () => {
-      expect(getMissingBotRoles(filled(['{W}', '{U}']).slice(0, 6))).toEqual(['Fixing']);
+    it('takes a mana sink while it has none', () => {
+      const drafted = filled(['{W}', '{W}']).filter(entry => entry.uuid !== 'm1');
+      const uncommon = card('white-uncommon', 'White uncommon', '{W}', RarityType.Uncommon);
+      const sink = manaSink('sink', '{W}');
+
+      expect(getMissingBotRoles(drafted)).toEqual(['Mana Sink']);
+      expect(getBotPick([uncommon, sink], drafted, 2, () => 0)?.uuid).toBe('sink');
+    });
+
+    it('wants 2 removal, 2 card draw, 2 evasion, 1 fixing and 1 mana sink', () => {
+      expect(getMissingBotRoles(filled(['{W}', '{W}']))).toEqual([]);
+      expect(getMissingBotRoles(filled(['{W}', '{W}']).slice(0, 6))).toEqual([
+        'Fixing',
+        'Mana Sink',
+      ]);
       expect(getBotRoleTargets([ColorType.White, ColorType.Blue])).toMatchObject({
         'Creature Removal': 2,
         Evasion: 2,
         Fixing: 1,
+        'Mana Sink': 1,
       });
     });
 
@@ -323,12 +353,14 @@ describe('draft simulator', () => {
         'Card Draw': 2,
         Evasion: 2,
         Fixing: 2,
+        'Mana Sink': 1,
       });
       expect(getBotRoleTargets([ColorType.Blue, ColorType.White])).toEqual({
         'Creature Removal': 2,
         'Card Draw': 3,
         Evasion: 2,
         Fixing: 1,
+        'Mana Sink': 1,
       });
       expect(getBotRoleTargets([ColorType.Red, ColorType.White])).toMatchObject({
         'Creature Removal': 3,
@@ -339,7 +371,7 @@ describe('draft simulator', () => {
     });
 
     it('goes back to rarity once every role is filled', () => {
-      const drafted = filled(['{W}', '{U}']);
+      const drafted = filled(['{W}', '{W}']);
       const rare = card('white-rare', 'White rare', '{W}', RarityType.Rare);
       const fixing = fixer('fixing', '{2}');
 
