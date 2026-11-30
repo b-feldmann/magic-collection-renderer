@@ -1,9 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Button from 'antd/es/button';
 import Modal from 'antd/es/modal';
 import { ExclamationCircleFilled } from '@ant-design/icons';
 import CardInterface from '../../interfaces/CardInterface';
 import { ColorType } from '../../interfaces/enums';
+import { Store } from '../../store';
+import { getImage } from '../../actions/imageActions';
+import { getLoadingImageSlots } from '../../utils/cardImages';
 import {
   createDraft,
   DraftState,
@@ -44,6 +47,11 @@ const DraftCard = ({
   width?: number;
   showName?: boolean;
 }) => {
+  const { dispatch } = useContext(Store);
+  // Uploaded art loads on demand, as in the collection grid.
+  useEffect(() => {
+    getLoadingImageSlots(card, false).forEach(slot => getImage(dispatch, card, slot));
+  }, [card, dispatch]);
   const render = (
     <CardRender
       containerWidth={width}
@@ -115,10 +123,12 @@ const BOT_SEATS = ['Bot 1', 'Bot 2', 'Bot 3', 'Bot 4', 'Bot 5', 'Bot 6', 'Bot 7'
 const BotDrafts = ({
   botCards,
   numbers,
+  current,
   collectionSize,
 }: {
   botCards: CardInterface[][];
   numbers: Map<string, number>;
+  current: Map<string, CardInterface>;
   collectionSize: number;
 }) => (
   <section className={styles.botSection} aria-labelledby="bot-drafts-heading">
@@ -138,7 +148,7 @@ const BotDrafts = ({
                 {withKeys(getSortedDraftCards(drafted)).map(({ card, key }) => (
                   <li key={key}>
                     <CardHoverPreview
-                      card={card}
+                      card={current.get(card.uuid) ?? card}
                       collectionNumber={numbers.get(card.uuid) ?? 0}
                       collectionSize={collectionSize}
                       previewWidth={400}
@@ -187,6 +197,8 @@ const DraftContents = ({
     () => new Map(allCards.map((card, index) => [card.uuid, index + 1])),
     [allCards],
   );
+  // The draft keeps the cards it was created with; show their current state, e.g. a loaded cover.
+  const current = useMemo(() => new Map(allCards.map(card => [card.uuid, card])), [allCards]);
   const hasPicks = draft.userCards.length > 0;
   const currentPack = draft.packs[0] ?? [];
 
@@ -273,7 +285,7 @@ const DraftContents = ({
             {withKeys(currentPack).map(({ card, key }) => (
               <li key={key}>
                 <DraftCard
-                  card={card}
+                  card={current.get(card.uuid) ?? card}
                   onPick={() => pickCard(card.uuid)}
                   collectionNumber={numbers.get(card.uuid) ?? 0}
                   collectionSize={allCards.length}
@@ -309,7 +321,7 @@ const DraftContents = ({
                 {withKeys(pile).map(({ card, key }) => (
                   <li key={key}>
                     <DraftCard
-                      card={card}
+                      card={current.get(card.uuid) ?? card}
                       collectionNumber={numbers.get(card.uuid) ?? 0}
                       collectionSize={allCards.length}
                       width={CARD_WIDTH}
@@ -324,7 +336,12 @@ const DraftContents = ({
       </section>
 
       {draft.complete && (
-        <BotDrafts botCards={draft.botCards} numbers={numbers} collectionSize={allCards.length} />
+        <BotDrafts
+          botCards={draft.botCards}
+          numbers={numbers}
+          current={current}
+          collectionSize={allCards.length}
+        />
       )}
     </div>
   );

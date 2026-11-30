@@ -96,9 +96,15 @@
   color: inherit;
   cursor: pointer;
   font: inherit;
-  line-height: 1.2;
   padding: 4px;
-  text-align: center;
+  // A button centers its text; the card render inside must keep the page's alignment.
+  text-align: start;
+
+  // The card name under the card.
+  > span {
+    line-height: 1.2;
+    text-align: center;
+  }
 
   &:is(button):hover,
   &:is(button):focus-visible {

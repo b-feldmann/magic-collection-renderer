@@ -8,8 +8,15 @@ import { UNKNOWN_CREATOR } from '../../utils/constants';
 import DraftSimulatorModal from './DraftSimulatorModal';
 
 vi.mock('../TemplatingCardRender/index', () => ({
-  default: ({ cardID }: { cardID: string }) => <span>{cardID}</span>,
+  default: ({ cardID, cover }: { cardID: string; cover?: string }) => (
+    <span data-testid="card-render" data-cover={cover}>
+      {cardID}
+    </span>
+  ),
 }));
+
+const getImage = vi.hoisted(() => vi.fn());
+vi.mock('../../actions/imageActions', () => ({ getImage }));
 
 if (!globalThis.ResizeObserver) {
   globalThis.ResizeObserver = class {
@@ -173,6 +180,38 @@ describe('DraftSimulatorModal', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('Card list copied.');
     expect(writeText).toHaveBeenCalledWith(`1 ${picked.replace('Pick ', '')}`);
+  });
+
+  it('loads uploaded covers and shows them once they are in the store', () => {
+    getImage.mockClear();
+    const uploaded = cards.map(card => ({
+      ...card,
+      front: { ...card.front, cover: 'loading:art.png' },
+    }));
+    const view = (allCards: CardInterface[]) => (
+      <Store.Provider value={store}>
+        <DraftSimulatorModal open onClose={vi.fn()} cards={uploaded} allCards={allCards} />
+      </Store.Provider>
+    );
+    const { rerender } = render(view(uploaded));
+    const pack = screen.getByRole('list', { name: 'Current pack' });
+    const packSize = within(pack).getAllByRole('button').length;
+    const requested = new Set(getImage.mock.calls.map(([, card, slot]) => `${card.uuid}/${slot}`));
+    expect(requested.size).toBe(packSize);
+    expect([...requested].every(key => key.endsWith('/0'))).toBe(true);
+
+    // The store replaces the cards once their images arrive; the draft keeps its own copies.
+    const loaded = uploaded.map(card => ({
+      ...card,
+      front: { ...card.front, cover: 'data:image/png;base64,AAAA' },
+    }));
+    rerender(view(loaded));
+
+    within(pack)
+      .getAllByTestId('card-render')
+      .forEach(render =>
+        expect(render).toHaveAttribute('data-cover', 'data:image/png;base64,AAAA'),
+      );
   });
 
   it('explains when there are no draftable cards', () => {
