@@ -33,6 +33,12 @@ import { ConfirmLeave, LeaveWarning } from './types';
 import styles from './DraftSimulatorModal.module.scss';
 
 const POLL_INTERVAL = 1500;
+// How long a pick has to be open before another player may let a bot take over a waiting seat.
+export const BOT_TAKEOVER_DELAY = 30_000;
+
+// Identifies the pick in progress; null when no pick is open.
+const openPickOf = (draft: SharedDraft | null) =>
+  draft?.status === 'drafting' ? `${draft.code}-${draft.round}-${draft.pick}` : null;
 const PLAYER_ID_KEY = 'mtg-funset:draftPlayerId';
 const LAST_ROOM_KEY = 'mtg-funset:lastDraftRoom';
 
@@ -104,9 +110,8 @@ const SharedDraftView = ({
 }) => {
   const { currentUser } = useContext(Store);
   const [playerId] = useState(getPlayerId);
-  const [name, setName] = useState(() =>
-    currentUser.uuid === UNKNOWN_CREATOR.uuid ? '' : currentUser.name,
-  );
+  // Seats are named after the current user; without one the room hands out "Player n".
+  const userName = currentUser.uuid === UNKNOWN_CREATOR.uuid ? '' : currentUser.name.trim();
   const [codeInput, setCodeInput] = useState(readLastRoom);
   const [room, setRoom] = useState<SharedDraft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -124,6 +129,11 @@ const SharedDraftView = ({
   const roomCode = room?.code;
   const roomStatus = room?.status;
   const isDrafting = roomStatus === 'drafting' && !!seat && !seat.bot;
+  // Counted from when this client first sees the pick, so the players' clocks don't matter;
+  // polling shows a new pick within a few seconds of it opening.
+  const openPick = openPickOf(room);
+  const [takeoverAllowedFor, setTakeoverAllowedFor] = useState<string | null>(null);
+  const canLetBotTakeOver = openPick !== null && takeoverAllowedFor === openPick;
 
   useEffect(() => {
     warningRef.current = isDrafting ? LEAVE_WARNING : null;
@@ -134,6 +144,12 @@ const SharedDraftView = ({
     },
     [warningRef],
   );
+
+  useEffect(() => {
+    if (!openPick) return undefined;
+    const timer = setTimeout(() => setTakeoverAllowedFor(openPick), BOT_TAKEOVER_DELAY);
+    return () => clearTimeout(timer);
+  }, [openPick]);
 
   // The other players' picks arrive by polling the room.
   useEffect(() => {
@@ -172,14 +188,7 @@ const SharedDraftView = ({
     }
   };
 
-  const player = (): DraftPlayer | null => {
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setError('Enter your name first, so the others know who is drafting.');
-      return null;
-    }
-    return { id: playerId, name: trimmed };
-  };
+  const player: DraftPlayer = { id: playerId, name: userName };
 
   const enterRoom = (entered: SharedDraft) => {
     rememberRoom(entered.code);
@@ -187,20 +196,15 @@ const SharedDraftView = ({
     setRoom(entered);
   };
 
-  const createRoom = () => {
-    const host = player();
-    if (host) run(async () => enterRoom(await createDraftRoom(createLobby(host))));
-  };
+  const createRoom = () => run(async () => enterRoom(await createDraftRoom(createLobby(player))));
 
   const joinRoom = () => {
-    const joining = player();
     const code = codeInput.trim().toUpperCase();
-    if (!joining) return;
     if (!code) {
       setError('Enter the room code you got from the host.');
       return;
     }
-    run(async () => enterRoom(await updateDraftRoom(code, current => joinDraft(current, joining))));
+    run(async () => enterRoom(await updateDraftRoom(code, current => joinDraft(current, player))));
   };
 
   const change = (update: (current: SharedDraft) => SharedDraft, settled?: () => void) => {
@@ -280,15 +284,6 @@ const SharedDraftView = ({
           from the cards the host shows in the collection.
         </p>
         <div className={styles.sharedForm}>
-          <label>
-            Your name
-            <Input
-              value={name}
-              onChange={event => setName(event.target.value)}
-              maxLength={40}
-              autoComplete="nickname"
-            />
-          </label>
           <Button type="primary" onClick={createRoom} loading={busy}>
             Create draft room
           </Button>
@@ -425,19 +420,26 @@ const SharedDraftView = ({
                 {othersWaiting.map(entry => (
                   <li key={entry.id}>
                     {entry.name}
-                    <Popconfirm
-                      title={`Let a bot take over ${entry.name}'s seat?`}
-                      description="The bot picks for them for the rest of the draft."
-                      okText="Let a bot pick"
-                      cancelText="Keep waiting"
-                      onConfirm={() =>
-                        change(current => replaceWithBot(current, entry.id, cardsById))
-                      }
-                    >
-                      <Button size="small" type="link" disabled={busy}>
-                        Let a bot take over
-                      </Button>
-                    </Popconfirm>
+                    {canLetBotTakeOver && (
+                      <Popconfirm
+                        title={`Let a bot take over ${entry.name}'s seat?`}
+                        description="The bot picks for them for the rest of the draft."
+                        okText="Let a bot pick"
+                        cancelText="Keep waiting"
+                        onConfirm={() =>
+                          // Only for the pick that has been open long enough, not the next one.
+                          change(current =>
+                            openPickOf(current) === openPick
+                              ? replaceWithBot(current, entry.id, cardsById)
+                              : current,
+                          )
+                        }
+                      >
+                        <Button size="small" type="link" disabled={busy}>
+                          Let a bot take over
+                        </Button>
+                      </Popconfirm>
+                    )}
                   </li>
                 ))}
               </ul>

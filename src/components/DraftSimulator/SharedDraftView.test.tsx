@@ -1,6 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CardInterface from '../../interfaces/CardInterface';
 import { CardState, CardType, RarityType } from '../../interfaces/enums';
 import { Store, StoreType } from '../../store';
@@ -65,43 +65,58 @@ const cards = Array.from(
     }) as CardInterface,
 );
 
-const store: StoreType = {
-  cards,
-  mechanics: [],
-  annotationAccessor: {},
-  user: [UNKNOWN_CREATOR],
-  currentUser: UNKNOWN_CREATOR,
-  dispatch: () => {},
-};
+const ann = { ...UNKNOWN_CREATOR, uuid: 'user-ann', name: 'Ann' };
 
-const renderModal = () =>
-  render(
+const renderModal = (currentUser = ann) => {
+  const store: StoreType = {
+    cards,
+    mechanics: [],
+    annotationAccessor: {},
+    user: [UNKNOWN_CREATOR, ann],
+    currentUser,
+    dispatch: () => {},
+  };
+  return render(
     <Store.Provider value={store}>
       <DraftSimulatorModal open onClose={vi.fn()} cards={cards} allCards={cards} />
     </Store.Provider>,
   );
+};
 
 const createRoom = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Draft with others' }));
-  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ann' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create draft room' }));
   await screen.findByText('Waiting for players');
 };
 
 describe('drafting with others', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     server.room = null;
     server.offline = false;
     localStorage.clear();
   });
 
-  it('asks for a name before creating a room', () => {
+  it('seats the host under the current user without asking for a name', async () => {
     renderModal();
     fireEvent.click(screen.getByRole('button', { name: 'Draft with others' }));
+    expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create draft room' }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter your name first');
-    expect(server.room).toBeNull();
+    const players = await screen.findByRole('list', { name: 'Players' });
+    expect(within(players).getByText(/Ann/)).toBeInTheDocument();
+  });
+
+  it('names the seat "Player 1" when no current user is chosen', async () => {
+    renderModal(UNKNOWN_CREATOR);
+    await createRoom();
+
+    expect(
+      within(screen.getByRole('list', { name: 'Players' })).getByText(/Player 1/),
+    ).toBeInTheDocument();
   });
 
   it('creates a room, shows its code and how many bots will fill the seats', async () => {
@@ -116,7 +131,8 @@ describe('drafting with others', () => {
     expect(screen.getByRole('button', { name: 'Start draft' })).toBeInTheDocument();
   });
 
-  it('waits for the other player and lets a bot take over their seat', async () => {
+  it('waits for the other player and lets a bot take over their seat after 30 seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     renderModal();
     await createRoom();
     server.room = joinDraft(server.room!, { id: 'ben', name: 'Ben' });
@@ -155,7 +171,16 @@ describe('drafting with others', () => {
     expect(await screen.findByRole('img', { name: `Preview of ${restName}` })).toBeInTheDocument();
     fireEvent.mouseLeave(rest[0]);
 
-    fireEvent.click(within(waiting).getByRole('button', { name: 'Let a bot take over' }));
+    // A bot can only take over once the pick has been open for 30 seconds.
+    const takeOver = () => within(waiting).queryByRole('button', { name: 'Let a bot take over' });
+    act(() => {
+      vi.advanceTimersByTime(25_000);
+    });
+    expect(takeOver()).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    fireEvent.click(takeOver()!);
     fireEvent.click(await screen.findByRole('button', { name: 'Let a bot pick' }));
 
     await waitFor(() => expect(screen.getByText('Round 1 · Pick 2 of 15')).toBeInTheDocument());
@@ -203,7 +228,6 @@ describe('drafting with others', () => {
 
     renderModal();
     fireEvent.click(screen.getByRole('button', { name: 'Draft with others' }));
-    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ann' } });
     fireEvent.change(screen.getByLabelText('Room code'), { target: { value: 'ABCDEF' } });
     fireEvent.click(screen.getByRole('button', { name: 'Join draft' }));
 

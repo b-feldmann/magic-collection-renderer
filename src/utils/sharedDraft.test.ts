@@ -55,6 +55,17 @@ describe('shared draft lobby', () => {
     expect(joinDraft(joined, { ...ben, name: 'Benny' }).seats[1].name).toBe('Benny');
   });
 
+  it('gives unnamed players the first free "Player n" and keeps names on rejoin', () => {
+    const unnamed = (id: string) => ({ id, name: '' });
+    let draft: SharedDraft = { ...createLobby(unnamed('p1')), code: 'ABCDEF', version: 1 };
+    draft = joinDraft(draft, unnamed('p2'));
+    draft = joinDraft(draft, unnamed('p3'));
+    draft = joinDraft(leaveDraft(draft, 'p2'), unnamed('p4'));
+
+    expect(draft.seats.map(seat => seat.name)).toEqual(['Player 1', 'Player 3', 'Player 2']);
+    expect(joinDraft(draft, unnamed('p1'))).toBe(draft);
+  });
+
   it('refuses players once the room is full or the draft has started', () => {
     let full = lobby();
     for (let index = 1; index < 8; index += 1) {

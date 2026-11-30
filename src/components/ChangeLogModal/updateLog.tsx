@@ -858,4 +858,29 @@ updateLog.push({
   ],
 });
 
+updateLog.push({
+  version: '6.0.0',
+  title: 'Multi-User Draft Simulator',
+  content: [
+    {
+      type: ChangeLogFeatureType.Added,
+      feature: 'Draft with other players',
+      description:
+        'In the draft simulator, choose "Draft with others" to create a room and share its six-letter code. Up to eight players draft from the same packs, and bots take the empty seats. The packs are passed once everyone has picked; if a player keeps everyone waiting for 30 seconds, any other player can let a bot take over their seat. You draft under the name of the current user.',
+    },
+    {
+      type: ChangeLogFeatureType.Added,
+      feature:
+        'Draft rooms are deleted 12 hours after the last change and 15 minutes after the draft ends.',
+      description: 'Copy your card list before the room is gone.',
+    },
+    {
+      type: ChangeLogFeatureType.Added,
+      feature: 'Draft animations',
+      description:
+        'The card you pick flies into its mana value pile and glows there for a moment. New packs slide in from the side they are passed from, and the cards in your pack lift when you point at them. The animations are off when your system is set to reduce motion.',
+    },
+  ],
+});
+
 export default updateLog;
