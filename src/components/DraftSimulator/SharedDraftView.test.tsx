@@ -1,0 +1,167 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import CardInterface from '../../interfaces/CardInterface';
+import { CardState, CardType, RarityType } from '../../interfaces/enums';
+import { Store, StoreType } from '../../store';
+import { UNKNOWN_CREATOR } from '../../utils/constants';
+import {
+  createLobby,
+  joinDraft,
+  SharedDraft,
+  SharedDraftData,
+  startSharedDraft,
+  submitPick,
+} from '../../utils/sharedDraft';
+import DraftSimulatorModal from './DraftSimulatorModal';
+
+vi.mock('../TemplatingCardRender/index', () => ({
+  default: ({ cardID }: { cardID: string }) => <span data-testid="card-render">{cardID}</span>,
+}));
+vi.mock('../../actions/imageActions', () => ({ getImage: vi.fn() }));
+
+// One room on a fake server; every change builds on the stored version, like the middleware.
+const server = vi.hoisted(() => ({ room: null as SharedDraft | null }));
+vi.mock('../../actions/draftActions', () => ({
+  createDraftRoom: async (draft: SharedDraftData) => {
+    server.room = { ...draft, code: 'ABCDEF', version: 1 };
+    return server.room;
+  },
+  fetchDraftRoom: async () => server.room,
+  updateDraftRoom: async (_code: string, change: (current: SharedDraft) => SharedDraft) => {
+    const next = change(server.room!);
+    if (next !== server.room) server.room = { ...next, version: server.room!.version + 1 };
+    return server.room;
+  },
+}));
+
+if (!globalThis.ResizeObserver) {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+const cards = Array.from(
+  { length: 20 },
+  (_, index) =>
+    ({
+      uuid: `card-${index}`,
+      name: `Card ${index}`,
+      manaCost: index % 2 ? '{G}' : '{W}',
+      rarity: RarityType.Common,
+      creator: UNKNOWN_CREATOR,
+      front: { name: `Card ${index}`, cardTypes: [CardType.Creature], cardText: [] },
+      meta: {
+        comment: '',
+        likes: [],
+        dislikes: [],
+        lastUpdated: 0,
+        createdAt: 0,
+        state: CardState.Approved,
+      },
+    }) as CardInterface,
+);
+
+const store: StoreType = {
+  cards,
+  mechanics: [],
+  annotationAccessor: {},
+  user: [UNKNOWN_CREATOR],
+  currentUser: UNKNOWN_CREATOR,
+  dispatch: () => {},
+};
+
+const renderModal = () =>
+  render(
+    <Store.Provider value={store}>
+      <DraftSimulatorModal open onClose={vi.fn()} cards={cards} allCards={cards} />
+    </Store.Provider>,
+  );
+
+const createRoom = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Draft with others' }));
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ann' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create draft room' }));
+  await screen.findByText('Waiting for players');
+};
+
+describe('drafting with others', () => {
+  beforeEach(() => {
+    server.room = null;
+    localStorage.clear();
+  });
+
+  it('asks for a name before creating a room', () => {
+    renderModal();
+    fireEvent.click(screen.getByRole('button', { name: 'Draft with others' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create draft room' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter your name first');
+    expect(server.room).toBeNull();
+  });
+
+  it('creates a room, shows its code and how many bots will fill the seats', async () => {
+    renderModal();
+    await createRoom();
+
+    expect(screen.getByLabelText('Room code')).toHaveTextContent('ABCDEF');
+    expect(
+      within(screen.getByRole('list', { name: 'Players' })).getByText(/Ann/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/7 bots take the empty seats/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start draft' })).toBeInTheDocument();
+  });
+
+  it('waits for the other player and lets a bot take over their seat', async () => {
+    renderModal();
+    await createRoom();
+    server.room = joinDraft(server.room!, { id: 'ben', name: 'Ben' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start draft' }));
+    const pack = await screen.findByRole('list', { name: 'Current pack' });
+    expect(screen.getByText('Round 1 · Pick 1 of 15')).toBeInTheDocument();
+    const waiting = screen.getByRole('region', { name: 'Players still picking' });
+    expect(waiting).toHaveTextContent('Ben');
+
+    const picked = within(pack).getAllByRole('button')[0].getAttribute('aria-label')!;
+    fireEvent.click(within(pack).getAllByRole('button')[0]);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      `You picked ${picked.replace('Pick ', '')}.`,
+    );
+    expect(screen.queryByRole('list', { name: 'Current pack' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Let a bot take over' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Let a bot pick' }));
+
+    await waitFor(() => expect(screen.getByText('Round 1 · Pick 2 of 15')).toBeInTheDocument());
+    expect(screen.getByText('Your drafted cards (1)')).toBeInTheDocument();
+    expect(screen.getByText('Everyone else has picked.')).toBeInTheDocument();
+  });
+  it('says that a finished room is deleted soon', async () => {
+    const cardsById = new Map(cards.map(card => [card.uuid, card]));
+    let room: SharedDraft = startSharedDraft(
+      { ...createLobby({ id: 'ann', name: 'Ann' }), code: 'ABCDEF', version: 1 },
+      cards,
+      cards,
+    );
+    while (room.status === 'drafting') {
+      room = submitPick(room, 'ann', room.packs[0][0], cardsById);
+    }
+    server.room = room;
+    localStorage.setItem('mtg-funset:draftPlayerId', 'ann');
+
+    renderModal();
+    fireEvent.click(screen.getByRole('button', { name: 'Draft with others' }));
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ann' } });
+    fireEvent.change(screen.getByLabelText('Room code'), { target: { value: 'ABCDEF' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Join draft' }));
+
+    expect(await screen.findByText('Draft complete')).toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'The draft room is deleted 15 minutes after the last pick.',
+    );
+    expect(screen.getByText('Your drafted cards (45)')).toBeInTheDocument();
+  });
+});

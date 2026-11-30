@@ -33,9 +33,9 @@ export interface DraftPoolSummary {
   warnings: string[];
 }
 
-const PLAYER_COUNT = 8;
-const PICKS_PER_ROUND = 15;
-const TOTAL_ROUNDS = 3;
+export const PLAYER_COUNT = 8;
+export const PICKS_PER_ROUND = 15;
+export const TOTAL_ROUNDS = 3;
 const TOTAL_PACKS = PLAYER_COUNT * TOTAL_ROUNDS;
 const REQUIRED_RARES_AND_MYTHICS = TOTAL_PACKS;
 const REQUIRED_UNCOMMONS = Math.ceil((TOTAL_PACKS * 4) / 2);
@@ -214,7 +214,7 @@ const openDraftPacks = (
   return { packs, pool: getDraftPoolSummary(cards.length ? cards : allCards, allCards) };
 };
 
-const directionFor = (round: DraftRound): DraftDirection =>
+export const directionFor = (round: DraftRound): DraftDirection =>
   round === 2 ? 'counter-clockwise' : 'clockwise';
 
 const nextPackIndex = (index: number, direction: DraftDirection) =>
@@ -397,64 +397,80 @@ export const createDraft = (
   };
 };
 
+/** The part of a draft that changes with every pick, with one entry per seat in packs/drafted. */
+export interface DraftProgress {
+  round: DraftRound;
+  pick: number;
+  direction: DraftDirection;
+  packs: CardInterface[][];
+  drafted: CardInterface[][];
+  generatedPacks: CardInterface[][][];
+  complete: boolean;
+}
+
+/**
+ * Takes one card out of every seat's pack — the card in `picks` for that seat, or a bot pick when
+ * there is none (or it isn't in the pack) — then passes the packs on or opens the next round.
+ */
+export const advanceDraftPicks = <T extends DraftProgress>(
+  progress: T,
+  picks: (string | undefined)[],
+  random: () => number = Math.random,
+): T => {
+  if (progress.complete) return progress;
+  const packs = progress.packs.map(pack => [...pack]);
+  const drafted = progress.drafted.map(cards => [...cards]);
+
+  packs.forEach((pack, seat) => {
+    const chosenIndex = pack.findIndex(card => card.uuid === picks[seat]);
+    const botPick =
+      chosenIndex < 0 ? getBotPick(pack, drafted[seat], progress.round, random) : undefined;
+    const index =
+      chosenIndex >= 0 ? chosenIndex : pack.findIndex(card => card.uuid === botPick?.uuid);
+    if (index >= 0) drafted[seat].push(pack.splice(index, 1)[0]);
+  });
+
+  const isLastPick = progress.pick === PICKS_PER_ROUND;
+  const isLastRound = progress.round === TOTAL_ROUNDS;
+  if (isLastPick && isLastRound) {
+    return { ...progress, packs, drafted, complete: true };
+  }
+
+  if (isLastPick) {
+    const nextRound = (progress.round + 1) as DraftRound;
+    return {
+      ...progress,
+      round: nextRound,
+      pick: 1,
+      direction: directionFor(nextRound),
+      packs: progress.generatedPacks[nextRound - 1].map(pack => [...pack]),
+      drafted,
+    };
+  }
+
+  return {
+    ...progress,
+    pick: progress.pick + 1,
+    packs: rotatePacks(packs, progress.direction),
+    drafted,
+  };
+};
+
 export const selectUserCard = (
   state: DraftState,
   cardUuid: string,
   random: () => number = Math.random,
 ): DraftState => {
   if (state.complete) return state;
-  const userPack = state.packs[0];
-  const selectedIndex = userPack.findIndex(card => card.uuid === cardUuid);
   // A stale click (e.g. a fast double-click) can name a card that has already been passed on.
-  if (selectedIndex < 0) return state;
+  if (!state.packs[0]?.some(card => card.uuid === cardUuid)) return state;
 
-  const packs = state.packs.map(pack => [...pack]);
-  const selected = packs[0].splice(selectedIndex, 1)[0];
-  const userCards = [...state.userCards, selected];
-  const botCards = state.botCards.map(cards => [...cards]);
-
-  for (let player = 1; player < PLAYER_COUNT; player += 1) {
-    const botPack = packs[player];
-    const botPick = getBotPick(botPack, botCards[player - 1], state.round, random);
-    if (!botPick) continue;
-    const botIndex = botPack.findIndex(card => card.uuid === botPick.uuid);
-    if (botIndex >= 0) {
-      botCards[player - 1].push(botPack.splice(botIndex, 1)[0]);
-    }
-  }
-
-  const isLastPick = state.pick === PICKS_PER_ROUND;
-  const isLastRound = state.round === TOTAL_ROUNDS;
-  if (isLastPick && isLastRound) {
-    return {
-      ...state,
-      packs,
-      userCards,
-      botCards,
-      complete: true,
-    };
-  }
-
-  if (isLastPick) {
-    const nextRound = (state.round + 1) as DraftRound;
-    return {
-      ...state,
-      round: nextRound,
-      pick: 1,
-      direction: directionFor(nextRound),
-      packs: state.generatedPacks[nextRound - 1],
-      userCards,
-      botCards,
-    };
-  }
-
-  return {
-    ...state,
-    pick: state.pick + 1,
-    packs: rotatePacks(packs, state.direction),
-    userCards,
-    botCards,
-  };
+  const { drafted, ...next } = advanceDraftPicks(
+    { ...state, drafted: [state.userCards, ...state.botCards] },
+    [cardUuid],
+    random,
+  );
+  return { ...next, userCards: drafted[0], botCards: drafted.slice(1) };
 };
 
 export const getSortedDraftCards = (cards: CardInterface[]) =>

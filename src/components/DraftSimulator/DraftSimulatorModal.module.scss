@@ -294,3 +294,67 @@
     grid-template-columns: repeat(auto-fill, 170px);
   }
 }
+
+.sharedForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: min(260px, 100%);
+    font-size: 13px;
+  }
+}
+
+.roomCode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+
+  strong {
+    margin-left: 6px;
+    font-family: monospace;
+    font-size: 22px;
+    letter-spacing: 0.12em;
+  }
+}
+
+.sectionHeading {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.seats {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+
+.waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+  color: #6f7b6d;
+  font-size: 13px;
+
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    color: #2b4032;
+  }
+}

@@ -1,0 +1,484 @@
+import React, { useContext, useEffect, useMemo, useState } from 'react';
+import Button from 'antd/es/button';
+import Input from 'antd/es/input';
+import Popconfirm from 'antd/es/popconfirm';
+import CardInterface from '../../interfaces/CardInterface';
+import { Store } from '../../store';
+import { UNKNOWN_CREATOR } from '../../utils/constants';
+import { createDraftRoom, fetchDraftRoom, updateDraftRoom } from '../../actions/draftActions';
+import {
+  createLobby,
+  DraftPlayer,
+  getWaitingSeats,
+  joinDraft,
+  leaveDraft,
+  MAX_PLAYERS,
+  replaceWithBot,
+  seatIndexOf,
+  SharedDraft,
+  SharedDraftError,
+  startSharedDraft,
+  submitPick,
+} from '../../utils/sharedDraft';
+import {
+  createCardLookup,
+  DraftedCards,
+  OtherDrafts,
+  Pack,
+  PoolSummary,
+  useCopyCardList,
+} from './DraftParts';
+import { ConfirmLeave, LeaveWarning } from './types';
+import styles from './DraftSimulatorModal.module.scss';
+
+const POLL_INTERVAL = 1500;
+const PLAYER_ID_KEY = 'mtg-funset:draftPlayerId';
+const LAST_ROOM_KEY = 'mtg-funset:lastDraftRoom';
+
+const randomId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+// One id per browser, so a reload or a closed modal can come back to the same seat.
+let fallbackPlayerId: string | null = null;
+const getPlayerId = () => {
+  try {
+    const stored = localStorage.getItem(PLAYER_ID_KEY);
+    if (stored) return stored;
+    const id = randomId();
+    localStorage.setItem(PLAYER_ID_KEY, id);
+    return id;
+  } catch {
+    fallbackPlayerId ??= randomId();
+    return fallbackPlayerId;
+  }
+};
+
+const readLastRoom = () => {
+  try {
+    return localStorage.getItem(LAST_ROOM_KEY) ?? '';
+  } catch {
+    return '';
+  }
+};
+
+const rememberRoom = (code: string) => {
+  try {
+    localStorage.setItem(LAST_ROOM_KEY, code);
+  } catch {
+    // Without storage the code just isn't prefilled next time.
+  }
+};
+
+const LEAVE_WARNING: LeaveWarning = {
+  title: 'Leave this draft?',
+  content:
+    'The draft goes on without you: the others wait for your picks until one of them lets a bot ' +
+    'take your seat. Join again with the room code to continue.',
+};
+
+const errorMessage = (error: unknown) =>
+  error instanceof SharedDraftError
+    ? error.message
+    : "Couldn't reach the server. Check the connection and try again.";
+
+const resolve = (uuids: string[], cardsById: Map<string, CardInterface>) =>
+  uuids.flatMap(uuid => {
+    const card = cardsById.get(uuid);
+    return card ? [card] : [];
+  });
+
+const SharedDraftView = ({
+  cards,
+  allCards,
+  onClose,
+  onDraftAlone,
+  warningRef,
+  confirmLeave,
+}: {
+  cards: CardInterface[];
+  allCards: CardInterface[];
+  onClose: () => void;
+  onDraftAlone: () => void;
+  warningRef: React.RefObject<LeaveWarning | null>;
+  confirmLeave: ConfirmLeave;
+}) => {
+  const { currentUser } = useContext(Store);
+  const [playerId] = useState(getPlayerId);
+  const [name, setName] = useState(() =>
+    currentUser.uuid === UNKNOWN_CREATOR.uuid ? '' : currentUser.name,
+  );
+  const [codeInput, setCodeInput] = useState(readLastRoom);
+  const [room, setRoom] = useState<SharedDraft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [codeCopied, setCodeCopied] = useState(false);
+  const { copyResult, copy, reset } = useCopyCardList();
+  const lookup = useMemo(() => createCardLookup(allCards), [allCards]);
+  const cardsById = lookup.current;
+
+  const seatIndex = room ? seatIndexOf(room, playerId) : -1;
+  const seat = room?.seats[seatIndex];
+  const isHost = room?.hostId === playerId;
+  const roomCode = room?.code;
+  const roomStatus = room?.status;
+  const isDrafting = roomStatus === 'drafting' && !!seat && !seat.bot;
+
+  useEffect(() => {
+    warningRef.current = isDrafting ? LEAVE_WARNING : null;
+  }, [isDrafting, warningRef]);
+  useEffect(
+    () => () => {
+      warningRef.current = null;
+    },
+    [warningRef],
+  );
+
+  // The other players' picks arrive by polling the room.
+  useEffect(() => {
+    if (!roomCode || roomStatus === 'complete') return undefined;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      fetchDraftRoom(roomCode)
+        .then(latest => {
+          if (cancelled) return;
+          setRoom(current =>
+            current && current.code === latest.code && latest.version > current.version
+              ? latest
+              : current,
+          );
+        })
+        .catch(pollError => {
+          // A failed poll is retried by the next one; only a vanished room is worth saying.
+          if (!cancelled && pollError instanceof SharedDraftError) setError(pollError.message);
+        });
+    }, POLL_INTERVAL);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [roomCode, roomStatus]);
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (actionError) {
+      setError(errorMessage(actionError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const player = (): DraftPlayer | null => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError('Enter your name first, so the others know who is drafting.');
+      return null;
+    }
+    return { id: playerId, name: trimmed };
+  };
+
+  const enterRoom = (entered: SharedDraft) => {
+    rememberRoom(entered.code);
+    setCodeInput(entered.code);
+    setRoom(entered);
+  };
+
+  const createRoom = () => {
+    const host = player();
+    if (host) run(async () => enterRoom(await createDraftRoom(createLobby(host))));
+  };
+
+  const joinRoom = () => {
+    const joining = player();
+    const code = codeInput.trim().toUpperCase();
+    if (!joining) return;
+    if (!code) {
+      setError('Enter the room code you got from the host.');
+      return;
+    }
+    run(async () => enterRoom(await updateDraftRoom(code, current => joinDraft(current, joining))));
+  };
+
+  const change = (update: (current: SharedDraft) => SharedDraft) => {
+    if (!room) return;
+    run(async () => {
+      const updated = await updateDraftRoom(room.code, update, room);
+      setRoom(current => (current && updated.version < current.version ? current : updated));
+    });
+  };
+
+  const startDraft = () =>
+    change(current =>
+      current.hostId === playerId ? startSharedDraft(current, cards, allCards) : current,
+    );
+
+  const pickCard = (cardUuid: string) => {
+    reset();
+    change(current => submitPick(current, playerId, cardUuid, cardsById));
+  };
+
+  const leaveRoom = () => {
+    if (room?.status === 'lobby') {
+      const { code } = room;
+      run(async () => {
+        await updateDraftRoom(code, current => leaveDraft(current, playerId), room);
+        setRoom(null);
+      });
+    } else {
+      setRoom(null);
+    }
+  };
+
+  const copyCode = async () => {
+    if (!room) return;
+    try {
+      await navigator.clipboard.writeText(room.code);
+      setCodeCopied(true);
+    } catch {
+      setCodeCopied(false);
+    }
+  };
+
+  const errorAlert = error && (
+    <p role="alert" className={styles.empty}>
+      {error}
+    </p>
+  );
+
+  if (!room) {
+    return (
+      <div className={styles.content}>
+        <div className={styles.toolbar}>
+          <strong>Draft with others</strong>
+          <div className={styles.actions}>
+            <Button onClick={onDraftAlone}>Draft alone</Button>
+            <Button onClick={onClose}>Close</Button>
+          </div>
+        </div>
+        <p className={styles.instructions}>
+          Up to {MAX_PLAYERS} players draft from the same packs; bots take the empty seats. One
+          player creates a room and shares its code, the others join with it. The packs are opened
+          from the cards the host shows in the collection.
+        </p>
+        <div className={styles.sharedForm}>
+          <label>
+            Your name
+            <Input
+              value={name}
+              onChange={event => setName(event.target.value)}
+              maxLength={40}
+              autoComplete="nickname"
+            />
+          </label>
+          <Button type="primary" onClick={createRoom} loading={busy}>
+            Create draft room
+          </Button>
+        </div>
+        <div className={styles.sharedForm}>
+          <label>
+            Room code
+            <Input
+              value={codeInput}
+              onChange={event => setCodeInput(event.target.value.toUpperCase())}
+              onPressEnter={joinRoom}
+              maxLength={6}
+              autoComplete="off"
+            />
+          </label>
+          <Button onClick={joinRoom} loading={busy}>
+            Join draft
+          </Button>
+        </div>
+        {errorAlert}
+      </div>
+    );
+  }
+
+  const roomToolbar = (status: React.ReactNode) => (
+    <div className={styles.toolbar}>
+      <div>
+        {status}
+        <span className={styles.direction}>Room {room.code}</span>
+      </div>
+      <div className={styles.actions}>
+        <Button onClick={() => confirmLeave(leaveRoom, 'Leave draft')}>Leave room</Button>
+        <Button onClick={() => confirmLeave(onClose, 'Close draft')}>Close</Button>
+      </div>
+    </div>
+  );
+
+  if (room.status === 'lobby') {
+    const emptySeats = MAX_PLAYERS - room.seats.length;
+    return (
+      <div className={styles.content}>
+        {roomToolbar(<strong>Waiting for players</strong>)}
+        <div className={styles.roomCode}>
+          <span>
+            Room code <strong aria-label="Room code">{room.code}</strong>
+          </span>
+          <Button size="small" onClick={copyCode}>
+            {codeCopied ? 'Code copied' : 'Copy code'}
+          </Button>
+        </div>
+        <section aria-labelledby="draft-players-heading">
+          <h2 id="draft-players-heading" className={styles.sectionHeading}>
+            Players ({room.seats.length}/{MAX_PLAYERS})
+          </h2>
+          <ul className={styles.seats} aria-label="Players">
+            {room.seats.map(entry => (
+              <li key={entry.id}>
+                {entry.name}
+                {entry.id === room.hostId && <span className={styles.rarity}> · host</span>}
+                {entry.id === playerId && <span className={styles.rarity}> · you</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+        <p className={styles.instructions}>
+          {emptySeats > 0
+            ? `Share the code with the other players. When the draft starts, ${emptySeats} ${
+                emptySeats === 1 ? 'bot takes the empty seat' : 'bots take the empty seats'
+              }.`
+            : 'All seats are taken.'}
+        </p>
+        {seat ? null : (
+          <p role="alert" className={styles.empty}>
+            You are not in this room any more. Leave it and join again.
+          </p>
+        )}
+        {isHost ? (
+          <Button type="primary" onClick={startDraft} loading={busy}>
+            Start draft
+          </Button>
+        ) : (
+          <p className={styles.instructions}>Waiting for the host to start the draft.</p>
+        )}
+        {errorAlert}
+      </div>
+    );
+  }
+
+  const drafted = seatIndex >= 0 ? resolve(room.drafted[seatIndex] ?? [], cardsById) : [];
+  const waiting = getWaitingSeats(room);
+  const myPick = seatIndex >= 0 ? room.picks[seatIndex] : null;
+  const pack = seatIndex >= 0 ? resolve(room.packs[seatIndex] ?? [], cardsById) : [];
+  const status =
+    room.status === 'complete' ? (
+      <strong>Draft complete</strong>
+    ) : (
+      <>
+        <strong>
+          Round {room.round} · Pick {room.pick} of 15
+        </strong>
+        <span className={styles.direction}>
+          Passing {room.direction === 'clockwise' ? 'clockwise' : 'counter-clockwise'}
+        </span>
+      </>
+    );
+  const othersWaiting = waiting.filter(entry => entry.id !== playerId);
+
+  return (
+    <div className={styles.content}>
+      {roomToolbar(status)}
+      {room.pool && <PoolSummary pool={room.pool} />}
+
+      {room.status === 'complete' && (
+        <p role="note" className={styles.instructions}>
+          The draft room is deleted 15 minutes after the last pick. Copy your card list to keep it.
+        </p>
+      )}
+
+      {room.status === 'drafting' && (
+        <section className={styles.waiting} aria-label="Players still picking">
+          {othersWaiting.length ? (
+            <>
+              <span>Waiting for:</span>
+              <ul>
+                {othersWaiting.map(entry => (
+                  <li key={entry.id}>
+                    {entry.name}
+                    <Popconfirm
+                      title={`Let a bot take over ${entry.name}'s seat?`}
+                      description="The bot picks for them for the rest of the draft."
+                      okText="Let a bot pick"
+                      cancelText="Keep waiting"
+                      onConfirm={() =>
+                        change(current => replaceWithBot(current, entry.id, cardsById))
+                      }
+                    >
+                      <Button size="small" type="link" disabled={busy}>
+                        Let a bot take over
+                      </Button>
+                    </Popconfirm>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <span>Everyone else has picked.</span>
+          )}
+        </section>
+      )}
+
+      {room.status === 'drafting' && seat?.bot && (
+        <p role="alert" className={styles.empty}>
+          A bot has taken over your seat. You can still follow the draft.
+        </p>
+      )}
+      {room.status === 'drafting' && !seat && (
+        <p role="alert" className={styles.empty}>
+          You don&apos;t have a seat in this draft. It started before you joined.
+        </p>
+      )}
+
+      {isDrafting && !myPick && pack.length > 0 && (
+        <>
+          <p className={styles.instructions}>
+            Choose one card from your pack. The packs are passed once every player has picked.
+          </p>
+          <Pack cards={pack} lookup={lookup} onPick={pickCard} disabled={busy} />
+        </>
+      )}
+      {isDrafting && myPick && (
+        <p role="status" className={styles.instructions}>
+          You picked {cardsById.get(myPick)?.name ?? 'a card'}. The packs are passed once every
+          player has picked.
+        </p>
+      )}
+
+      {errorAlert}
+
+      {seat && (
+        <DraftedCards
+          cards={drafted}
+          lookup={lookup}
+          copyResult={copyResult}
+          onCopy={() => copy(drafted)}
+        />
+      )}
+
+      {room.status === 'complete' && (
+        <OtherDrafts
+          title="Other drafts"
+          drafts={room.seats.flatMap((entry, index) =>
+            index === seatIndex
+              ? []
+              : [
+                  {
+                    name:
+                      entry.bot && !entry.id.startsWith('bot-')
+                        ? `${entry.name} (bot)`
+                        : entry.name,
+                    cards: resolve(room.drafted[index] ?? [], cardsById),
+                  },
+                ],
+          )}
+          lookup={lookup}
+        />
+      )}
+    </div>
+  );
+};
+
+export default SharedDraftView;
