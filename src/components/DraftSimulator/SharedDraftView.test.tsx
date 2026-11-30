@@ -21,7 +21,7 @@ vi.mock('../TemplatingCardRender/index', () => ({
 vi.mock('../../actions/imageActions', () => ({ getImage: vi.fn() }));
 
 // One room on a fake server; every change builds on the stored version, like the middleware.
-const server = vi.hoisted(() => ({ room: null as SharedDraft | null }));
+const server = vi.hoisted(() => ({ room: null as SharedDraft | null, offline: false }));
 vi.mock('../../actions/draftActions', () => ({
   createDraftRoom: async (draft: SharedDraftData) => {
     server.room = { ...draft, code: 'ABCDEF', version: 1 };
@@ -29,6 +29,7 @@ vi.mock('../../actions/draftActions', () => ({
   },
   fetchDraftRoom: async () => server.room,
   updateDraftRoom: async (_code: string, change: (current: SharedDraft) => SharedDraft) => {
+    if (server.offline) throw new Error('Network Error');
     const next = change(server.room!);
     if (next !== server.room) server.room = { ...next, version: server.room!.version + 1 };
     return server.room;
@@ -90,6 +91,7 @@ const createRoom = async () => {
 describe('drafting with others', () => {
   beforeEach(() => {
     server.room = null;
+    server.offline = false;
     localStorage.clear();
   });
 
@@ -125,12 +127,33 @@ describe('drafting with others', () => {
     const waiting = screen.getByRole('region', { name: 'Players still picking' });
     expect(waiting).toHaveTextContent('Ben');
 
+    const packSize = within(pack).getAllByRole('button').length;
     const picked = within(pack).getAllByRole('button')[0].getAttribute('aria-label')!;
+    const pickedName = picked.replace('Pick ', '');
     fireEvent.click(within(pack).getAllByRole('button')[0]);
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      `You picked ${picked.replace('Pick ', '')}.`,
-    );
+
+    // The pick shows in the pile at once; the rest of the pack waits until it is passed on.
+    expect(screen.getByText('Your drafted cards (1)')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'Your drafted cards' })).getByRole('img', {
+        name: pickedName,
+      }),
+    ).toBeInTheDocument();
+    const waitingPack = screen.getByRole('list', { name: 'Pack waiting to be passed' });
+    const rest = within(waitingPack).getAllByRole('button');
+    expect(rest).toHaveLength(packSize - 1);
+    rest.forEach(button => expect(button).toHaveAttribute('aria-disabled', 'true'));
+    expect(await screen.findByRole('status')).toHaveTextContent(`You picked ${pickedName}.`);
     expect(screen.queryByRole('list', { name: 'Current pack' })).not.toBeInTheDocument();
+    expect(server.room!.picks[0]).toBe(picked.replace('Pick Card ', 'card-'));
+
+    // The greyed-out cards can't be picked, but still show their preview.
+    fireEvent.click(rest[0]);
+    expect(server.room!.picks[0]).toBe(picked.replace('Pick Card ', 'card-'));
+    const restName = rest[0].getAttribute('aria-label')!.replace('Pick ', '');
+    fireEvent.mouseEnter(rest[0]);
+    expect(await screen.findByRole('img', { name: `Preview of ${restName}` })).toBeInTheDocument();
+    fireEvent.mouseLeave(rest[0]);
 
     fireEvent.click(within(waiting).getByRole('button', { name: 'Let a bot take over' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Let a bot pick' }));
@@ -138,7 +161,33 @@ describe('drafting with others', () => {
     await waitFor(() => expect(screen.getByText('Round 1 · Pick 2 of 15')).toBeInTheDocument());
     expect(screen.getByText('Your drafted cards (1)')).toBeInTheDocument();
     expect(screen.getByText('Everyone else has picked.')).toBeInTheDocument();
+    // The next pack replaces the waiting one.
+    expect(
+      screen.queryByRole('list', { name: 'Pack waiting to be passed' }),
+    ).not.toBeInTheDocument();
+    within(screen.getByRole('list', { name: 'Current pack' }))
+      .getAllByRole('button')
+      .forEach(button => expect(button).not.toHaveAttribute('aria-disabled'));
   });
+  it('puts the card back into the pack when the pick does not reach the room', async () => {
+    renderModal();
+    await createRoom();
+    server.room = joinDraft(server.room!, { id: 'ben', name: 'Ben' });
+    fireEvent.click(screen.getByRole('button', { name: 'Start draft' }));
+    const pack = await screen.findByRole('list', { name: 'Current pack' });
+    const packSize = within(pack).getAllByRole('button').length;
+
+    server.offline = true;
+    fireEvent.click(within(pack).getAllByRole('button')[0]);
+    expect(screen.getByText('Your drafted cards (1)')).toBeInTheDocument();
+
+    expect(await screen.findByText(/Couldn't reach the server./)).toBeInTheDocument();
+    expect(screen.getByText('Your drafted cards (0)')).toBeInTheDocument();
+    const restored = screen.getByRole('list', { name: 'Current pack' });
+    expect(within(restored).getAllByRole('button')).toHaveLength(packSize);
+    expect(server.room!.picks[0]).toBeNull();
+  });
+
   it('says that a finished room is deleted soon', async () => {
     const cardsById = new Map(cards.map(card => [card.uuid, card]));
     let room: SharedDraft = startSharedDraft(

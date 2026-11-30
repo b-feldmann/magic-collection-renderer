@@ -13,6 +13,7 @@ import {
   PoolSummary,
   useCopyCardList,
 } from './DraftParts';
+import { animatePick } from './pickTransition';
 import SharedDraftView from './SharedDraftView';
 import { ConfirmLeave, LeaveWarning } from './types';
 import styles from './DraftSimulatorModal.module.scss';
@@ -61,10 +62,11 @@ const SoloDraft = ({
     [warningRef],
   );
 
-  const pickCard = (cardUuid: string) => {
-    reset();
-    setDraft(current => selectUserCard(current, cardUuid));
-  };
+  const pickCard = (cardUuid: string, element: HTMLElement) =>
+    animatePick(element, cardUuid, () => {
+      reset();
+      setDraft(current => selectUserCard(current, cardUuid));
+    });
 
   const restart = () =>
     confirmLeave(() => {
@@ -109,7 +111,13 @@ const SoloDraft = ({
             Choose one card from your pack. The seven bots will choose and pass the packs
             automatically.
           </p>
-          <Pack cards={currentPack} lookup={lookup} onPick={pickCard} />
+          <Pack
+            key={`${draft.round}-${draft.pick}`}
+            cards={currentPack}
+            lookup={lookup}
+            onPick={pickCard}
+            direction={draft.direction}
+          />
         </>
       )}
 

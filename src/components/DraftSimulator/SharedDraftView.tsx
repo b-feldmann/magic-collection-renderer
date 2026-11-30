@@ -28,6 +28,7 @@ import {
   PoolSummary,
   useCopyCardList,
 } from './DraftParts';
+import { animatePick } from './pickTransition';
 import { ConfirmLeave, LeaveWarning } from './types';
 import styles from './DraftSimulatorModal.module.scss';
 
@@ -111,6 +112,8 @@ const SharedDraftView = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [codeCopied, setCodeCopied] = useState(false);
+  // A pick the room hasn't confirmed yet, with the round and pick (`at`) it was made in.
+  const [pendingPick, setPendingPick] = useState<{ uuid: string; at: string } | null>(null);
   const { copyResult, copy, reset } = useCopyCardList();
   const lookup = useMemo(() => createCardLookup(allCards), [allCards]);
   const cardsById = lookup.current;
@@ -200,11 +203,15 @@ const SharedDraftView = ({
     run(async () => enterRoom(await updateDraftRoom(code, current => joinDraft(current, joining))));
   };
 
-  const change = (update: (current: SharedDraft) => SharedDraft) => {
+  const change = (update: (current: SharedDraft) => SharedDraft, settled?: () => void) => {
     if (!room) return;
     run(async () => {
-      const updated = await updateDraftRoom(room.code, update, room);
-      setRoom(current => (current && updated.version < current.version ? current : updated));
+      try {
+        const updated = await updateDraftRoom(room.code, update, room);
+        setRoom(current => (current && updated.version < current.version ? current : updated));
+      } finally {
+        settled?.();
+      }
     });
   };
 
@@ -213,9 +220,20 @@ const SharedDraftView = ({
       current.hostId === playerId ? startSharedDraft(current, cards, allCards) : current,
     );
 
-  const pickCard = (cardUuid: string) => {
+  const pickCard = (cardUuid: string, element: HTMLElement) => {
     reset();
-    change(current => submitPick(current, playerId, cardUuid, cardsById));
+    // The pick lands in the pile at once; the room confirms it in the background. Once the room
+    // has it (or turned it down), the room's own state takes over.
+    if (!room) return;
+    const at = `${room.round}-${room.pick}`;
+    // The request starts with the update, so its answer can't arrive before the pick is shown.
+    animatePick(element, cardUuid, () => {
+      setPendingPick({ uuid: cardUuid, at });
+      change(
+        current => submitPick(current, playerId, cardUuid, cardsById),
+        () => setPendingPick(null),
+      );
+    });
   };
 
   const leaveRoom = () => {
@@ -359,10 +377,19 @@ const SharedDraftView = ({
     );
   }
 
-  const drafted = seatIndex >= 0 ? resolve(room.drafted[seatIndex] ?? [], cardsById) : [];
   const waiting = getWaitingSeats(room);
-  const myPick = seatIndex >= 0 ? room.picks[seatIndex] : null;
   const pack = seatIndex >= 0 ? resolve(room.packs[seatIndex] ?? [], cardsById) : [];
+  const pickKey = `${room.round}-${room.pick}`;
+  // The room's pick, or one still on its way; a poll that already passed the packs on wins.
+  const unconfirmedPick =
+    pendingPick?.at === pickKey && isDrafting && !room.picks[seatIndex] ? pendingPick.uuid : null;
+  const myPick = (seatIndex >= 0 ? room.picks[seatIndex] : null) ?? unconfirmedPick;
+  const pickedCard = myPick ? cardsById.get(myPick) : undefined;
+  // The pick is shown in the pile right away, before the packs are passed on.
+  const drafted = [
+    ...(seatIndex >= 0 ? resolve(room.drafted[seatIndex] ?? [], cardsById) : []),
+    ...(pickedCard ? [pickedCard] : []),
+  ];
   const status =
     room.status === 'complete' ? (
       <strong>Draft complete</strong>
@@ -432,19 +459,28 @@ const SharedDraftView = ({
         </p>
       )}
 
-      {isDrafting && !myPick && pack.length > 0 && (
-        <>
-          <p className={styles.instructions}>
-            Choose one card from your pack. The packs are passed once every player has picked.
-          </p>
-          <Pack cards={pack} lookup={lookup} onPick={pickCard} disabled={busy} />
-        </>
-      )}
       {isDrafting && myPick && (
         <p role="status" className={styles.instructions}>
-          You picked {cardsById.get(myPick)?.name ?? 'a card'}. The packs are passed once every
-          player has picked.
+          You picked {pickedCard?.name ?? 'a card'}. The packs are passed once every player has
+          picked.
         </p>
+      )}
+      {isDrafting && !myPick && pack.length > 0 && (
+        <p className={styles.instructions}>
+          Choose one card from your pack. The packs are passed once every player has picked.
+        </p>
+      )}
+      {isDrafting && pack.length > 0 && (
+        // The pack stays until it is passed on, so the next one replaces it.
+        <Pack
+          key={pickKey}
+          cards={pack}
+          lookup={lookup}
+          onPick={pickCard}
+          direction={room.direction}
+          disabled={busy}
+          pickedUuid={myPick}
+        />
       )}
 
       {errorAlert}

@@ -57,10 +57,20 @@ export const MAX_PLAYERS = PLAYER_COUNT;
 /** A problem the player can fix or should know about, e.g. a full room. */
 export class SharedDraftError extends Error {}
 
+// Players without a name (no current user chosen) get the first free "Player n".
+const seatName = (player: DraftPlayer, seats: SharedDraftSeat[]) => {
+  const name = player.name.trim();
+  if (name) return name;
+  const taken = new Set(seats.map(seat => seat.name));
+  let number = 1;
+  while (taken.has(`Player ${number}`)) number += 1;
+  return `Player ${number}`;
+};
+
 export const createLobby = (host: DraftPlayer): SharedDraftData => ({
   status: 'lobby',
   hostId: host.id,
-  seats: [{ ...host, bot: false }],
+  seats: [{ id: host.id, name: seatName(host, []), bot: false }],
   round: 1,
   pick: 1,
   direction: directionFor(1),
@@ -79,10 +89,10 @@ export const joinDraft = (draft: SharedDraft, player: DraftPlayer): SharedDraft 
   const seatIndex = seatIndexOf(draft, player.id);
   if (seatIndex >= 0) {
     const seat = draft.seats[seatIndex];
-    if (seat.bot || draft.status !== 'lobby' || seat.name === player.name) return draft;
-    const seats = draft.seats.map(entry =>
-      entry === seat ? { ...seat, name: player.name } : entry,
-    );
+    const name = player.name.trim();
+    // A returning player keeps their seat; a changed current user renames it while in the lobby.
+    if (seat.bot || draft.status !== 'lobby' || !name || seat.name === name) return draft;
+    const seats = draft.seats.map(entry => (entry === seat ? { ...seat, name } : entry));
     return { ...draft, seats };
   }
   if (draft.status !== 'lobby') {
@@ -91,7 +101,10 @@ export const joinDraft = (draft: SharedDraft, player: DraftPlayer): SharedDraft 
   if (draft.seats.length >= MAX_PLAYERS) {
     throw new SharedDraftError(`This draft is full (${MAX_PLAYERS} players).`);
   }
-  return { ...draft, seats: [...draft.seats, { ...player, bot: false }] };
+  return {
+    ...draft,
+    seats: [...draft.seats, { id: player.id, name: seatName(player, draft.seats), bot: false }],
+  };
 };
 
 /** Gives up a seat in the lobby. The host leaving hands the room to the next player. */

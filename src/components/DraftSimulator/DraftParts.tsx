@@ -6,6 +6,7 @@ import { Store } from '../../store';
 import { getImage } from '../../actions/imageActions';
 import { getLoadingImageSlots } from '../../utils/cardImages';
 import {
+  DraftDirection,
   DraftPoolSummary,
   getColorBreakdown,
   getDraftCardList,
@@ -15,6 +16,7 @@ import {
 import { getConvertedManaCost } from '../../utils/sortAccessors';
 import CardHoverPreview from '../CollectionStats/CardHoverPreview';
 import CardRender from '../TemplatingCardRender/index';
+import { DRAFTED_CARD_ATTRIBUTE } from './pickTransition';
 import styles from './DraftSimulatorModal.module.scss';
 
 export const CARD_WIDTH = 170;
@@ -39,13 +41,17 @@ export const DraftCard = ({
   width = CARD_WIDTH,
   showName = true,
   disabled = false,
+  drafted = false,
 }: {
   card: CardInterface;
-  onPick?: () => void;
+  /** Gets the clicked card element, so the pick can animate from there. */
+  onPick?: (element: HTMLElement) => void;
   lookup: CardLookup;
   width?: number;
   showName?: boolean;
   disabled?: boolean;
+  /** Marks the card as one of the user's drafted cards, where a picked card lands. */
+  drafted?: boolean;
 }) => {
   const { dispatch } = useContext(Store);
   const shown = lookup.current.get(card.uuid) ?? card;
@@ -78,14 +84,23 @@ export const DraftCard = ({
           type="button"
           className={styles.card}
           aria-label={`Pick ${shown.name}`}
-          onClick={onPick}
-          disabled={disabled}
+          // Not `disabled`: a disabled button gets no mouse events, so the hover preview would
+          // not open for the cards that can't be picked right now.
+          aria-disabled={disabled || undefined}
+          onClick={event => {
+            if (!disabled) onPick(event.currentTarget);
+          }}
         >
           {render}
           {showName && <span>{shown.name}</span>}
         </button>
       ) : (
-        <div className={styles.card} role="img" aria-label={shown.name}>
+        <div
+          className={styles.card}
+          role="img"
+          aria-label={shown.name}
+          {...(drafted ? { [DRAFTED_CARD_ATTRIBUTE]: shown.uuid } : {})}
+        >
           {render}
           {showName && <span>{shown.name}</span>}
         </div>
@@ -139,30 +154,53 @@ export const PoolSummary = ({ pool }: { pool: DraftPoolSummary }) => (
   </section>
 );
 
+/**
+ * The cards to pick from. Give it a new `key` for every pick: the cards then slide in from the
+ * side the pack is passed from.
+ *
+ * With `pickedUuid` the pick is made and the pack waits to be passed on: the picked card's slot
+ * stays empty and the other cards are greyed out.
+ */
 export const Pack = ({
   cards,
   lookup,
   onPick,
+  direction,
   disabled = false,
+  pickedUuid = null,
 }: {
   cards: CardInterface[];
   lookup: CardLookup;
-  onPick: (cardUuid: string) => void;
+  onPick: (cardUuid: string, element: HTMLElement) => void;
+  direction: DraftDirection;
   disabled?: boolean;
-}) => (
-  <ul className={styles.pack} aria-label="Current pack">
-    {withKeys(cards).map(({ card, key }) => (
-      <li key={key}>
-        <DraftCard
-          card={card}
-          onPick={() => onPick(card.uuid)}
-          lookup={lookup}
-          disabled={disabled}
-        />
-      </li>
-    ))}
-  </ul>
-);
+  pickedUuid?: string | null;
+}) => {
+  const pickedSlot = pickedUuid ? cards.findIndex(card => card.uuid === pickedUuid) : -1;
+  const waiting = pickedUuid !== null;
+  return (
+    <ul
+      className={styles.pack}
+      aria-label={waiting ? 'Pack waiting to be passed' : 'Current pack'}
+      data-direction={direction}
+      data-waiting={waiting || undefined}
+    >
+      {withKeys(cards).map(({ card, key }, index) => (
+        // The slot keeps its place, so the other cards don't move while the pick flies away.
+        <li key={key} style={{ '--index': index } as React.CSSProperties}>
+          {index === pickedSlot ? null : (
+            <DraftCard
+              card={card}
+              onPick={element => onPick(card.uuid, element)}
+              lookup={lookup}
+              disabled={disabled || waiting}
+            />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+};
 
 export type CopyResult = 'copied' | 'failed' | null;
 
@@ -226,7 +264,7 @@ export const DraftedCards = ({
             <ul className={styles.pileCards} aria-label={`CMC ${cmc} cards`}>
               {withKeys(pile).map(({ card, key }) => (
                 <li key={key}>
-                  <DraftCard card={card} lookup={lookup} showName={false} />
+                  <DraftCard card={card} lookup={lookup} showName={false} drafted />
                 </li>
               ))}
             </ul>
