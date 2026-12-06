@@ -237,4 +237,61 @@ describe('drafting with others', () => {
     );
     expect(screen.getByText('Your drafted cards (45)')).toBeInTheDocument();
   });
+
+  describe('card pool', () => {
+    const ideas = cards.slice(0, 5).map(
+      (card, index) =>
+        ({
+          ...card,
+          uuid: `idea-${index}`,
+          name: `Idea ${index}`,
+          meta: { ...card.meta, state: CardState.Draft },
+        }) as CardInterface,
+    );
+    const renderPool = (shown: CardInterface[]) =>
+      render(
+        <Store.Provider
+          value={{
+            cards,
+            mechanics: [],
+            annotationAccessor: {},
+            user: [UNKNOWN_CREATOR, ann],
+            currentUser: ann,
+            dispatch: () => {},
+          }}
+        >
+          <DraftSimulatorModal
+            open
+            onClose={vi.fn()}
+            cards={shown}
+            allCards={[...cards, ...ideas]}
+          />
+        </Store.Provider>,
+      );
+
+    it('lets the host choose the card pool the packs are opened from', async () => {
+      renderPool(ideas);
+      await createRoom();
+
+      expect(screen.getByRole('radio', { name: 'Current filters' })).toBeChecked();
+      expect(screen.getByText('Commons: 5 (max 4 copies)')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('radio', { name: 'All approved cards' }));
+      expect(screen.getByText('Commons: 20 (max 4 copies)')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Balance colors per rarity' }));
+      expect(screen.getByRole('checkbox', { name: 'Balance colors per rarity' })).toBeChecked();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Start draft' }));
+      await screen.findByRole('list', { name: 'Current pack' });
+      expect(server.room!.pool?.total).toBe(20);
+      expect(server.room!.packs.flat().every(uuid => uuid.startsWith('card-'))).toBe(true);
+    });
+
+    it("doesn't start a draft from a pool without draftable cards", async () => {
+      renderPool([]);
+      await createRoom();
+
+      expect(screen.getByRole('alert')).toHaveTextContent('There are no draftable cards');
+      expect(screen.getByRole('button', { name: 'Start draft' })).toBeDisabled();
+    });
+  });
 });

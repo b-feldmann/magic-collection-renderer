@@ -883,4 +883,23 @@ updateLog.push({
   ],
 });
 
+updateLog.push({
+  version: '6.1.0',
+  title: 'Draft Card Pool Options',
+  content: [
+    {
+      type: ChangeLogFeatureType.Added,
+      feature: 'Choose the card pool of a draft',
+      description:
+        'Open the packs from all approved cards, from the approved cards plus the cards you liked, or from the cards shown with the current filters. When drafting with others, the host chooses.',
+    },
+    {
+      type: ChangeLogFeatureType.Added,
+      feature: 'Balance colors per rarity',
+      description:
+        'Turn it on to make every color show up about equally often among the commons, uncommons, rares and mythics. Cards only repeat once every card of their rarity has been used as often as allowed.',
+    },
+  ],
+});
+
 export default updateLog;

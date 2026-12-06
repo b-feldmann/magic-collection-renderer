@@ -38,7 +38,17 @@ export interface SamplePack {
 export interface PackConstraints {
   usage: ReadonlyMap<string, number>;
   maxCopies: Partial<Record<RarityType, number>>;
+  /**
+   * When given, the cards of every rarity are picked so each color shows up about as often as the
+   * others: how often each color was opened per rarity so far (see `colorUsageKey`). The packs add
+   * their cards to it, so share one map between the packs of a draft. Cards under their copy limit
+   * always come first; only once every card of a rarity is used up do its colors decide which
+   * cards are repeated, and then the cards of a color take turns.
+   */
+  colorUsage?: Map<string, number>;
 }
+
+export const colorUsageKey = (rarity: RarityType, color: ColorType) => `${rarity}|${color}`;
 
 const types = (card: CardInterface) => card.front.cardTypes || [];
 const isBasicLand = (card: CardInterface) => types(card).includes(CardType.BasicLand);
@@ -60,6 +70,47 @@ const shuffle = <T>(items: T[], random: () => number): T[] => {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
+};
+
+// A multicolored card counts for each of its colors; a colorless card counts as colorless.
+const colorsOf = (card: CardInterface) => cardToColor(card.front, card.manaCost).allColors;
+
+/**
+ * Picks `count` different cards, each time one of the color opened least often in its rarity so
+ * far, and counts the picks in `colorUsage`. Within that color the card opened fewest times
+ * (`copiesOf`) comes first, so repeats take turns; otherwise the order is random.
+ */
+export const pickBalanced = (
+  candidates: CardInterface[],
+  count: number,
+  random: () => number,
+  colorUsage: Map<string, number>,
+  copiesOf: (card: CardInterface) => number = () => 0,
+) => {
+  let remaining = shuffle(candidates, random);
+  const picked: CardInterface[] = [];
+  const usageOf = (card: CardInterface, color: ColorType) =>
+    colorUsage.get(colorUsageKey(card.rarity, color)) ?? 0;
+  while (picked.length < count && remaining.length) {
+    let next = remaining[0];
+    let lowest = Infinity;
+    let fewestCopies = Infinity;
+    remaining.forEach(card => {
+      const used = Math.min(...colorsOf(card).map(color => usageOf(card, color)));
+      const copies = copiesOf(card);
+      if (used < lowest || (used === lowest && copies < fewestCopies)) {
+        lowest = used;
+        fewestCopies = copies;
+        next = card;
+      }
+    });
+    picked.push(next);
+    remaining = remaining.filter(card => card !== next);
+    colorsOf(next).forEach(color =>
+      colorUsage.set(colorUsageKey(next.rarity, color), usageOf(next, color) + 1),
+    );
+  }
+  return picked;
 };
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -136,23 +187,35 @@ export const openSamplePack = (
   const prefersMythic = rollsMythic
     ? freshMythics.length > 0 || freshRares.length === 0
     : freshRares.length === 0 && freshMythics.length > 0;
+  // The candidates are the cards under their copy limit, or all of them once none are left.
+  const colorUsage = constraints?.colorUsage;
+  const copiesOf = (card: CardInterface) => constraints?.usage.get(card.uuid) ?? 0;
+  const pickOne = (candidates: CardInterface[]) =>
+    colorUsage
+      ? pickBalanced(candidates, 1, random, colorUsage, copiesOf)[0]
+      : shuffle(candidates, random)[0];
   const rareSlot: PackCard[] = [];
   if (mythics.length && (prefersMythic || !rares.length)) {
-    rareSlot.push({ card: shuffle(mythics, random)[0], slot: 'Mythic Rare' });
+    rareSlot.push({ card: pickOne(mythics), slot: 'Mythic Rare' });
   } else if (rares.length) {
-    rareSlot.push({ card: shuffle(rares, random)[0], slot: 'Rare' });
+    rareSlot.push({ card: pickOne(rares), slot: 'Rare' });
   } else {
     shortfalls.push('There are no rares or mythic rares, so the rare slot is empty.');
   }
 
-  const pickedUncommons = shuffle(uncommons, random).slice(0, PACK_LAYOUT.uncommons);
+  const pickedUncommons = colorUsage
+    ? pickBalanced(uncommons, PACK_LAYOUT.uncommons, random, colorUsage, copiesOf)
+    : shuffle(uncommons, random).slice(0, PACK_LAYOUT.uncommons);
   if (pickedUncommons.length < PACK_LAYOUT.uncommons) {
     shortfalls.push(
       `There ${uncommons.length === 1 ? 'is' : 'are'} only ${plural(uncommons.length, 'uncommon')}, so the pack has ${pickedUncommons.length} of ${PACK_LAYOUT.uncommons}.`,
     );
   }
 
-  const pickedCommons = pickCommons(commons, PACK_LAYOUT.commons, random);
+  // Balanced picks spread the colors within a pack too, so they replace one common of each color.
+  const pickedCommons = colorUsage
+    ? pickBalanced(commons, PACK_LAYOUT.commons, random, colorUsage, copiesOf)
+    : pickCommons(commons, PACK_LAYOUT.commons, random);
   if (pickedCommons.length < PACK_LAYOUT.commons) {
     shortfalls.push(
       `There ${commons.length === 1 ? 'is' : 'are'} only ${plural(commons.length, 'common')}, so the pack has ${pickedCommons.length} of ${PACK_LAYOUT.commons}.`,

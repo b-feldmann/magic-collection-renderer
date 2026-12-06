@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import CardInterface from '../../interfaces/CardInterface';
 import { CardState, CardType, RarityType } from '../../interfaces/enums';
 import { Store, StoreType } from '../../store';
@@ -68,6 +68,10 @@ const closeButton = () =>
   screen.getByText('Close', { selector: 'button > span' }).closest('button')!;
 
 describe('DraftSimulatorModal', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it('shows the current pack and requires a card selection before advancing', () => {
     renderModal();
 
@@ -227,5 +231,108 @@ describe('DraftSimulatorModal', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('There are no draftable cards');
     expect(screen.queryByRole('list', { name: 'Current pack' })).not.toBeInTheDocument();
+  });
+
+  describe('card pool', () => {
+    // Five ideas the collection shows, one of them liked by the current user; the approved cards
+    // are hidden by the filters.
+    const ideas = Array.from(
+      { length: 5 },
+      (_, index) =>
+        ({
+          ...cards[index],
+          uuid: `idea-${index}`,
+          name: `Idea ${index}`,
+          front: { ...cards[index].front, name: `Idea ${index}` },
+          meta: {
+            ...cards[index].meta,
+            state: CardState.Draft,
+            likes: index === 0 ? [UNKNOWN_CREATOR.uuid] : [],
+          },
+        }) as CardInterface,
+    );
+    const collection = [...cards, ...ideas];
+    const renderPool = (shown = ideas, allCards = collection) =>
+      render(
+        <Store.Provider value={store}>
+          <DraftSimulatorModal open onClose={vi.fn()} cards={shown} allCards={allCards} />
+        </Store.Provider>,
+      );
+    const packNames = () =>
+      within(screen.getByRole('list', { name: 'Current pack' }))
+        .getAllByRole('button')
+        .map(button => button.getAttribute('aria-label'));
+
+    it('drafts from the current filters by default', () => {
+      renderPool();
+
+      const picker = screen.getByRole('radiogroup', { name: 'Card pool' });
+      expect(within(picker).getByRole('radio', { name: 'Current filters' })).toBeChecked();
+      expect(screen.getByText('Commons: 5 (max 4 copies)')).toBeInTheDocument();
+      expect(packNames().every(name => name?.startsWith('Pick Idea'))).toBe(true);
+    });
+
+    it('opens new packs from the chosen pool and remembers the choice', () => {
+      const { unmount } = renderPool();
+
+      fireEvent.click(screen.getByRole('radio', { name: 'All approved cards' }));
+      expect(screen.getByText('Commons: 20 (max 4 copies)')).toBeInTheDocument();
+      expect(packNames().some(name => name?.startsWith('Pick Idea'))).toBe(false);
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Approved + cards you liked' }));
+      expect(screen.getByText('Commons: 21 (max 4 copies)')).toBeInTheDocument();
+
+      unmount();
+      renderPool();
+      expect(screen.getByRole('radio', { name: 'Approved + cards you liked' })).toBeChecked();
+    });
+
+    it('asks before changing the pool of a draft with picks', async () => {
+      renderPool();
+      fireEvent.click(
+        within(screen.getByRole('list', { name: 'Current pack' })).getAllByRole('button')[0],
+      );
+
+      fireEvent.click(screen.getByRole('radio', { name: 'All approved cards' }));
+      expect(await screen.findAllByText('Discard this draft?')).not.toHaveLength(0);
+      expect(screen.getByText('Your drafted cards (1)')).toBeInTheDocument();
+
+      const confirm = await screen.findAllByRole('button', { name: 'Change card pool' });
+      fireEvent.click(confirm[confirm.length - 1]);
+      await waitFor(() => expect(screen.getByText('Your drafted cards (0)')).toBeInTheDocument());
+      expect(screen.getByRole('radio', { name: 'All approved cards' })).toBeChecked();
+      expect(screen.getByText('Commons: 20 (max 4 copies)')).toBeInTheDocument();
+    });
+
+    it('balances the colors per rarity when asked, after asking about the picks made', async () => {
+      const { unmount } = renderPool();
+      const balance = screen.getByRole('checkbox', { name: 'Balance colors per rarity' });
+      expect(balance).not.toBeChecked();
+      expect(balance).toHaveAccessibleDescription(/as often as the card pool has them/);
+      fireEvent.click(
+        within(screen.getByRole('list', { name: 'Current pack' })).getAllByRole('button')[0],
+      );
+
+      fireEvent.click(balance);
+      const confirm = await screen.findAllByRole('button', { name: 'Open new packs' });
+      fireEvent.click(confirm[confirm.length - 1]);
+      await waitFor(() => expect(screen.getByText('Your drafted cards (0)')).toBeInTheDocument());
+      const balanced = screen.getByRole('checkbox', { name: 'Balance colors per rarity' });
+      expect(balanced).toBeChecked();
+      expect(balanced).toHaveAccessibleDescription(/Every color shows up about equally often/);
+
+      unmount();
+      renderPool();
+      expect(screen.getByRole('checkbox', { name: 'Balance colors per rarity' })).toBeChecked();
+    });
+
+    it('explains when the chosen pool has no cards instead of drafting the whole collection', () => {
+      renderPool(ideas, ideas);
+
+      fireEvent.click(screen.getByRole('radio', { name: 'All approved cards' }));
+
+      expect(screen.getByRole('alert')).toHaveTextContent('There are no approved cards');
+      expect(screen.queryByRole('list', { name: 'Current pack' })).not.toBeInTheDocument();
+    });
   });
 });

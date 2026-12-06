@@ -41,6 +41,44 @@
   font-size: 13px;
 }
 
+.cardPool {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.cardPoolRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+
+  :global(.ant-radio-group) {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+}
+
+.balanceColors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.cardPoolHint {
+  color: #5c6759;
+  font-size: 13px;
+}
+
+.cardPoolLabel {
+  color: #2b4032;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .poolSummary {
   display: flex;
   flex-wrap: wrap;

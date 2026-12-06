@@ -20,7 +20,10 @@ import {
   startSharedDraft,
   submitPick,
 } from '../../utils/sharedDraft';
+import { getDraftPoolSummary } from '../../utils/draftSimulator';
+import { DraftCardPoolSource, emptyDraftCardPoolMessage } from '../../utils/draftCardPool';
 import {
+  CardPoolPicker,
   createCardLookup,
   DraftedCards,
   OtherDrafts,
@@ -96,13 +99,22 @@ const resolve = (uuids: string[], cardsById: Map<string, CardInterface>) =>
 const SharedDraftView = ({
   cards,
   allCards,
+  poolSource,
+  onPoolSourceChange,
+  balanceColors,
+  onBalanceColorsChange,
   onClose,
   onDraftAlone,
   warningRef,
   confirmLeave,
 }: {
+  /** The cards of the chosen card pool; only the host's pool opens packs. */
   cards: CardInterface[];
   allCards: CardInterface[];
+  poolSource: DraftCardPoolSource;
+  onPoolSourceChange: (source: DraftCardPoolSource) => void;
+  balanceColors: boolean;
+  onBalanceColorsChange: (balanceColors: boolean) => void;
   onClose: () => void;
   onDraftAlone: () => void;
   warningRef: React.RefObject<LeaveWarning | null>;
@@ -221,7 +233,9 @@ const SharedDraftView = ({
 
   const startDraft = () =>
     change(current =>
-      current.hostId === playerId ? startSharedDraft(current, cards, allCards) : current,
+      current.hostId === playerId
+        ? startSharedDraft(current, cards, allCards, Math.random, { balanceColors })
+        : current,
     );
 
   const pickCard = (cardUuid: string, element: HTMLElement) => {
@@ -280,8 +294,8 @@ const SharedDraftView = ({
         </div>
         <p className={styles.instructions}>
           Up to {MAX_PLAYERS} players draft from the same packs; bots take the empty seats. One
-          player creates a room and shares its code, the others join with it. The packs are opened
-          from the cards the host shows in the collection.
+          player creates a room and shares its code, the others join with it. The host chooses the
+          card pool the packs are opened from before starting the draft.
         </p>
         <div className={styles.sharedForm}>
           <Button type="primary" onClick={createRoom} loading={busy}>
@@ -323,6 +337,7 @@ const SharedDraftView = ({
 
   if (room.status === 'lobby') {
     const emptySeats = MAX_PLAYERS - room.seats.length;
+    const pool = isHost ? getDraftPoolSummary(cards, allCards) : null;
     return (
       <div className={styles.content}>
         {roomToolbar(<strong>Waiting for players</strong>)}
@@ -360,12 +375,29 @@ const SharedDraftView = ({
             You are not in this room any more. Leave it and join again.
           </p>
         )}
-        {isHost ? (
-          <Button type="primary" onClick={startDraft} loading={busy}>
-            Start draft
-          </Button>
+        {pool ? (
+          <>
+            <CardPoolPicker
+              value={poolSource}
+              onChange={onPoolSourceChange}
+              balanceColors={balanceColors}
+              onBalanceColorsChange={onBalanceColorsChange}
+              disabled={busy}
+            />
+            <PoolSummary pool={pool} />
+            {pool.total === 0 && (
+              <p role="alert" className={styles.empty}>
+                {emptyDraftCardPoolMessage(poolSource)}
+              </p>
+            )}
+            <Button type="primary" onClick={startDraft} loading={busy} disabled={pool.total === 0}>
+              Start draft
+            </Button>
+          </>
         ) : (
-          <p className={styles.instructions}>Waiting for the host to start the draft.</p>
+          <p className={styles.instructions}>
+            Waiting for the host to choose the card pool and start the draft.
+          </p>
         )}
         {errorAlert}
       </div>

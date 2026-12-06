@@ -3,7 +3,7 @@ import { CardType, ColorType, RarityType } from '../interfaces/enums';
 import cardToColor from './cardToColor';
 import { getHybridColors, getSingleColor } from './getLandColor';
 import { getConvertedManaCost } from './sortAccessors';
-import { openSamplePack, PackConstraints } from './samplePack';
+import { openSamplePack, PackConstraints, pickBalanced } from './samplePack';
 import { getVariantGroups } from './cardVariants';
 import { getAutomaticCardTags } from './cardTags';
 
@@ -31,6 +31,12 @@ export interface DraftPoolSummary {
   mythics: number;
   total: number;
   warnings: string[];
+}
+
+/** How packs are filled from the pool. */
+export interface DraftPackOptions {
+  /** Pick the cards of every rarity so each color shows up about as often as the others. */
+  balanceColors?: boolean;
 }
 
 export const PLAYER_COUNT = 8;
@@ -166,16 +172,24 @@ export const generateDraftPacks = (
   cards: CardInterface[],
   allCards: CardInterface[],
   random: () => number,
+  { balanceColors = false }: DraftPackOptions = {},
 ): CardInterface[][][] => {
-  const sourceCards = cards.length ? cards : allCards;
-  const fillerPool = draftableCards(sourceCards, allCards);
+  const fillerPool = draftableCards(cards, allCards);
+  // Without draftable cards there is nothing to open: the land slot alone doesn't make a pack.
+  if (!fillerPool.length) {
+    return Array.from({ length: TOTAL_ROUNDS }, () =>
+      Array.from({ length: PLAYER_COUNT }, () => []),
+    );
+  }
   const usage = new Map<string, number>();
+  // Shared by all packs, so the colors even out over the whole draft.
+  const colorUsage = balanceColors ? new Map<string, number>() : undefined;
   const generatedPacks: CardInterface[][][] = [];
   for (let round = 0; round < TOTAL_ROUNDS; round += 1) {
     generatedPacks.push(
       Array.from({ length: PLAYER_COUNT }, () => {
-        const constraints: PackConstraints = { usage, maxCopies: MAX_COPIES };
-        const pack = openSamplePack(sourceCards, allCards, random, constraints).cards.map(
+        const constraints: PackConstraints = { usage, maxCopies: MAX_COPIES, colorUsage };
+        const pack = openSamplePack(cards, allCards, random, constraints).cards.map(
           entry => entry.card,
         );
         recordPack(pack, usage);
@@ -194,7 +208,18 @@ export const generateDraftPacks = (
             notInPack(fillerPool),
             fillerPool,
           ].find(list => list.length)!;
-          const filler = candidates[randomIndex(candidates.length, random)];
+          const sample = candidates[randomIndex(candidates.length, random)];
+          // Balancing keeps the filler's rarity and evens out the colors within it; the candidates
+          // are only cards under their copy limit while there are any.
+          const filler = colorUsage
+            ? pickBalanced(
+                candidates.filter(card => card.rarity === sample.rarity),
+                1,
+                random,
+                colorUsage,
+                card => usage.get(card.uuid) ?? 0,
+              )[0]
+            : sample;
           pack.push(filler);
           recordPack([filler], usage);
         }
@@ -209,9 +234,10 @@ const openDraftPacks = (
   cards: CardInterface[],
   allCards: CardInterface[],
   random: () => number,
+  options: DraftPackOptions,
 ): { packs: CardInterface[][][]; pool: DraftPoolSummary } => {
-  const packs = generateDraftPacks(cards, allCards, random);
-  return { packs, pool: getDraftPoolSummary(cards.length ? cards : allCards, allCards) };
+  const packs = generateDraftPacks(cards, allCards, random, options);
+  return { packs, pool: getDraftPoolSummary(cards, allCards) };
 };
 
 export const directionFor = (round: DraftRound): DraftDirection =>
@@ -380,8 +406,9 @@ export const createDraft = (
   cards: CardInterface[],
   allCards: CardInterface[] = cards,
   random: () => number = Math.random,
+  options: DraftPackOptions = {},
 ): DraftState => {
-  const generated = openDraftPacks(cards, allCards, random);
+  const generated = openDraftPacks(cards, allCards, random, options);
   return {
     round: 1,
     pick: 1,

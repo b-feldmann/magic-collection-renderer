@@ -1,5 +1,7 @@
 import React, { useContext, useEffect, useId, useState } from 'react';
 import Button from 'antd/es/button';
+import Checkbox from 'antd/es/checkbox';
+import Radio from 'antd/es/radio';
 import CardInterface from '../../interfaces/CardInterface';
 import { ColorType } from '../../interfaces/enums';
 import { Store } from '../../store';
@@ -13,6 +15,7 @@ import {
   getMainColors,
   getSortedDraftCards,
 } from '../../utils/draftSimulator';
+import { DRAFT_CARD_POOL_OPTIONS, DraftCardPoolSource } from '../../utils/draftCardPool';
 import { getConvertedManaCost } from '../../utils/sortAccessors';
 import CardHoverPreview from '../CollectionStats/CardHoverPreview';
 import CardRender from '../TemplatingCardRender/index';
@@ -133,6 +136,59 @@ export const ColorBreakdown = ({ cards, label }: { cards: CardInterface[]; label
         </li>
       ))}
     </ul>
+  );
+};
+
+/** Chooses which cards the packs are opened from and whether their colors are evened out. */
+export const CardPoolPicker = ({
+  value,
+  onChange,
+  balanceColors,
+  onBalanceColorsChange,
+  disabled = false,
+}: {
+  value: DraftCardPoolSource;
+  onChange: (source: DraftCardPoolSource) => void;
+  balanceColors: boolean;
+  onBalanceColorsChange: (balanceColors: boolean) => void;
+  disabled?: boolean;
+}) => {
+  const labelId = useId();
+  const hintId = useId();
+  return (
+    <div className={styles.cardPool}>
+      <div className={styles.cardPoolRow}>
+        <span id={labelId} className={styles.cardPoolLabel}>
+          Card pool
+        </span>
+        <Radio.Group
+          role="radiogroup"
+          aria-labelledby={labelId}
+          buttonStyle="solid"
+          optionType="button"
+          value={value}
+          disabled={disabled}
+          onChange={event => onChange(event.target.value as DraftCardPoolSource)}
+          options={DRAFT_CARD_POOL_OPTIONS}
+        />
+      </div>
+      {/* The hint sits right beside the checkbox, so it reads as part of that option. */}
+      <div className={styles.balanceColors}>
+        <Checkbox
+          checked={balanceColors}
+          disabled={disabled}
+          onChange={event => onBalanceColorsChange(event.target.checked)}
+          aria-describedby={hintId}
+        >
+          Balance colors per rarity
+        </Checkbox>
+        <span id={hintId} className={styles.cardPoolHint}>
+          {balanceColors
+            ? 'Every color shows up about equally often among the commons, uncommons, rares and mythics.'
+            : 'Colors show up as often as the card pool has them: a color with more cards opens more often.'}
+        </span>
+      </div>
+    </div>
   );
 };
 

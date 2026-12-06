@@ -3,6 +3,7 @@ import {
   advanceDraftPicks,
   directionFor,
   DraftDirection,
+  DraftPackOptions,
   DraftPoolSummary,
   DraftProgress,
   DraftRound,
@@ -123,6 +124,7 @@ export const startSharedDraft = (
   cards: CardInterface[],
   allCards: CardInterface[],
   random: () => number = Math.random,
+  options: DraftPackOptions = {},
 ): SharedDraft => {
   if (draft.status !== 'lobby') return draft;
   const humans = draft.seats.filter(seat => !seat.bot).slice(0, MAX_PLAYERS);
@@ -131,7 +133,7 @@ export const startSharedDraft = (
     name: `Bot ${index + 1}`,
     bot: true,
   }));
-  const generatedPacks = generateDraftPacks(cards, allCards, random).map(toUuids);
+  const generatedPacks = generateDraftPacks(cards, allCards, random, options).map(toUuids);
   return {
     ...draft,
     status: 'drafting',
@@ -143,7 +145,7 @@ export const startSharedDraft = (
     drafted: Array.from({ length: MAX_PLAYERS }, () => []),
     generatedPacks,
     picks: Array.from({ length: MAX_PLAYERS }, () => null),
-    pool: getDraftPoolSummary(cards.length ? cards : allCards, allCards),
+    pool: getDraftPoolSummary(cards, allCards),
   };
 };
 

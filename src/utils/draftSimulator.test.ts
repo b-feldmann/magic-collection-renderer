@@ -553,4 +553,108 @@ describe('draft simulator', () => {
     ]);
     expect(getDraftCardList(cards)).toBe('2 Knight\n1 Golem\n1 Sphinx');
   });
+
+  describe('balancing colors per rarity', () => {
+    // Green has far more cards than white in every rarity; white still has enough copies to
+    // fill half the slots.
+    const lopsided = [
+      ...Array.from({ length: 60 }, (_, index) =>
+        card(`green-c-${index}`, `Green C${index}`, '{G}', RarityType.Common),
+      ),
+      ...Array.from({ length: 40 }, (_, index) =>
+        card(`white-c-${index}`, `White C${index}`, '{W}', RarityType.Common),
+      ),
+      ...Array.from({ length: 70 }, (_, index) =>
+        card(`green-u-${index}`, `Green U${index}`, '{G}', RarityType.Uncommon),
+      ),
+      ...Array.from({ length: 35 }, (_, index) =>
+        card(`white-u-${index}`, `White U${index}`, '{W}', RarityType.Uncommon),
+      ),
+      ...Array.from({ length: 40 }, (_, index) =>
+        card(`green-r-${index}`, `Green R${index}`, '{G}', RarityType.Rare),
+      ),
+      ...Array.from({ length: 20 }, (_, index) =>
+        card(`white-r-${index}`, `White R${index}`, '{W}', RarityType.Rare),
+      ),
+    ];
+    const seeded = () => {
+      let seed = 42;
+      return () => {
+        seed = (seed * 1664525 + 1013904223) % 2 ** 32;
+        return seed / 2 ** 32;
+      };
+    };
+    const colorCounts = (balanceColors: boolean) => {
+      const counts = new Map<string, number>();
+      generateDraftPacks(lopsided, lopsided, seeded(), { balanceColors })
+        .flat(2)
+        .forEach(entry => {
+          const key = `${entry.rarity} ${entry.uuid.split('-')[0]}`;
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        });
+      return counts;
+    };
+
+    it('opens every color about equally often in each rarity', () => {
+      const counts = colorCounts(true);
+
+      // Without a land slot, filler cards top the packs up, so the totals vary a little.
+      [RarityType.Common, RarityType.Uncommon, RarityType.Rare].forEach(rarity => {
+        const green = counts.get(`${rarity} green`)!;
+        const white = counts.get(`${rarity} white`)!;
+        expect(Math.abs(green - white)).toBeLessThanOrEqual(1);
+      });
+      expect(counts.get('Rare green')! + counts.get('Rare white')!).toBeGreaterThanOrEqual(24);
+    });
+
+    describe('once every card of a rarity is used up', () => {
+      // 25 uncommons can fill 50 of the 96 uncommon slots; the rest have to be repeats. With five
+      // white uncommons a pack can still take four different ones.
+      const small = [
+        ...lopsided.filter(entry => entry.rarity !== RarityType.Uncommon),
+        ...Array.from({ length: 20 }, (_, index) =>
+          card(`green-u-${index}`, `Green U${index}`, '{G}', RarityType.Uncommon),
+        ),
+        ...Array.from({ length: 5 }, (_, index) =>
+          card(`white-u-${index}`, `White U${index}`, '{W}', RarityType.Uncommon),
+        ),
+      ];
+      const uncommonUuids = small
+        .filter(entry => entry.rarity === RarityType.Uncommon)
+        .map(entry => entry.uuid);
+      // The uncommons in the order they were opened: round by round, pack by pack.
+      const openedUncommons = () =>
+        generateDraftPacks(small, small, seeded(), { balanceColors: true })
+          .flat(2)
+          .filter(entry => entry.rarity === RarityType.Uncommon);
+
+      it('only repeats an uncommon after every uncommon was opened twice', () => {
+        const copies = new Map<string, number>();
+        openedUncommons().forEach(entry => {
+          if ((copies.get(entry.uuid) ?? 0) >= 2) {
+            uncommonUuids.forEach(uuid => expect(copies.get(uuid) ?? 0).toBeGreaterThanOrEqual(2));
+          }
+          copies.set(entry.uuid, (copies.get(entry.uuid) ?? 0) + 1);
+        });
+      });
+
+      it('evens out the colors with the repeats, taking turns between the cards', () => {
+        const opened = openedUncommons();
+        const white = opened.filter(entry => entry.uuid.startsWith('white-u-'));
+        const green = opened.filter(entry => entry.uuid.startsWith('green-u-'));
+        expect(Math.abs(white.length - green.length)).toBeLessThanOrEqual(1);
+
+        const whiteCopies = Array.from({ length: 5 }, (_, index) => `white-u-${index}`).map(
+          uuid => white.filter(entry => entry.uuid === uuid).length,
+        );
+        expect(Math.max(...whiteCopies) - Math.min(...whiteCopies)).toBeLessThanOrEqual(1);
+      });
+    });
+
+    it('opens the colors as often as the pool has them without balancing', () => {
+      const counts = colorCounts(false);
+
+      expect(counts.get('Uncommon green')!).toBeGreaterThan(counts.get('Uncommon white')! + 10);
+    });
+  });
 });

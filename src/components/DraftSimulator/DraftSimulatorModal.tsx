@@ -1,11 +1,21 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Button from 'antd/es/button';
 import Modal from 'antd/es/modal';
 import { ExclamationCircleFilled } from '@ant-design/icons';
 import CardInterface from '../../interfaces/CardInterface';
 import { createDraft, DraftState, selectUserCard } from '../../utils/draftSimulator';
+import {
+  DEFAULT_DRAFT_CARD_POOL,
+  DraftCardPoolSource,
+  emptyDraftCardPoolMessage,
+  getDraftCardPool,
+  toDraftCardPoolSource,
+} from '../../utils/draftCardPool';
+import useLocalStorage from '../../utils/useLocalStorageHook';
+import { Store } from '../../store';
 import confirmationStyles from '../../confirmationModal.module.scss';
 import {
+  CardPoolPicker,
   createCardLookup,
   DraftedCards,
   OtherDrafts,
@@ -21,6 +31,7 @@ import styles from './DraftSimulatorModal.module.scss';
 interface DraftSimulatorModalProps {
   open: boolean;
   onClose: () => void;
+  /** The cards the collection shows with the current filters and tab. */
   cards: CardInterface[];
   allCards?: CardInterface[];
   mobile?: boolean;
@@ -34,6 +45,10 @@ const DISCARD_WARNING: LeaveWarning = {
 const SoloDraft = ({
   cards,
   allCards,
+  poolSource,
+  onPoolSourceChange,
+  balanceColors,
+  onBalanceColorsChange,
   onClose,
   onDraftWithOthers,
   warningRef,
@@ -41,12 +56,18 @@ const SoloDraft = ({
 }: {
   cards: CardInterface[];
   allCards: CardInterface[];
+  poolSource: DraftCardPoolSource;
+  onPoolSourceChange: (source: DraftCardPoolSource) => void;
+  balanceColors: boolean;
+  onBalanceColorsChange: (balanceColors: boolean) => void;
   onClose: () => void;
   onDraftWithOthers: () => void;
   warningRef: React.RefObject<LeaveWarning | null>;
   confirmLeave: ConfirmLeave;
 }) => {
-  const [draft, setDraft] = useState<DraftState>(() => createDraft(cards, allCards));
+  const [draft, setDraft] = useState<DraftState>(() =>
+    createDraft(cards, allCards, Math.random, { balanceColors }),
+  );
   const { copyResult, copy, reset } = useCopyCardList();
   const lookup = useMemo(() => createCardLookup(allCards), [allCards]);
   const hasPicks = draft.userCards.length > 0;
@@ -71,7 +92,7 @@ const SoloDraft = ({
   const restart = () =>
     confirmLeave(() => {
       reset();
-      setDraft(createDraft(cards, allCards));
+      setDraft(createDraft(cards, allCards, Math.random, { balanceColors }));
     }, 'Restart draft');
 
   return (
@@ -96,12 +117,20 @@ const SoloDraft = ({
         </div>
       </div>
 
+      <CardPoolPicker
+        value={poolSource}
+        onChange={source => confirmLeave(() => onPoolSourceChange(source), 'Change card pool')}
+        balanceColors={balanceColors}
+        onBalanceColorsChange={checked =>
+          confirmLeave(() => onBalanceColorsChange(checked), 'Open new packs')
+        }
+      />
+
       <PoolSummary pool={draft.pool} />
 
       {!draft.complete && currentPack.length === 0 && (
         <p role="alert" className={styles.empty}>
-          There are no draftable cards to open packs from. Tokens, emblems, basic lands and Colony
-          lands don&apos;t count; show more cards in the collection and try again.
+          {emptyDraftCardPoolMessage(poolSource)}
         </p>
       )}
 
@@ -151,6 +180,27 @@ const DraftSimulatorModal = ({
 }: DraftSimulatorModalProps) => {
   const [modal, contextHolder] = Modal.useModal();
   const [mode, setMode] = useState<'solo' | 'shared'>('solo');
+  const { currentUser } = useContext(Store);
+  const [storedPoolSource, setPoolSource] = useLocalStorage(
+    'mtg-funset:draftCardPool',
+    DEFAULT_DRAFT_CARD_POOL,
+  ) as [string, (value: DraftCardPoolSource) => void];
+  const poolSource = toDraftCardPoolSource(storedPoolSource);
+  const [storedBalanceColors, setStoredBalanceColors] = useLocalStorage(
+    'mtg-funset:draftBalanceColors',
+    'false',
+  ) as [string, (value: string) => void];
+  const balanceColors = storedBalanceColors === 'true';
+  const setBalanceColors = (checked: boolean) => setStoredBalanceColors(String(checked));
+  const poolCards = useMemo(
+    () =>
+      getDraftCardPool(poolSource, {
+        filteredCards: cards,
+        allCards,
+        userUuid: currentUser.uuid,
+      }),
+    [poolSource, cards, allCards, currentUser.uuid],
+  );
   const warningRef = useRef<LeaveWarning | null>(null);
 
   // Closing or switching modes can throw a draft away, so the view says what to ask first.
@@ -191,8 +241,14 @@ const DraftSimulatorModal = ({
       >
         {open && mode === 'solo' && (
           <SoloDraft
-            cards={cards}
+            // A new pool or another way of filling the packs opens new packs.
+            key={`${poolSource}-${balanceColors}`}
+            cards={poolCards}
             allCards={allCards}
+            poolSource={poolSource}
+            onPoolSourceChange={setPoolSource}
+            balanceColors={balanceColors}
+            onBalanceColorsChange={setBalanceColors}
             onClose={close}
             onDraftWithOthers={() => setMode('shared')}
             warningRef={warningRef}
@@ -201,8 +257,12 @@ const DraftSimulatorModal = ({
         )}
         {open && mode === 'shared' && (
           <SharedDraftView
-            cards={cards}
+            cards={poolCards}
             allCards={allCards}
+            poolSource={poolSource}
+            onPoolSourceChange={setPoolSource}
+            balanceColors={balanceColors}
+            onBalanceColorsChange={setBalanceColors}
             onClose={close}
             onDraftAlone={() => setMode('solo')}
             warningRef={warningRef}
