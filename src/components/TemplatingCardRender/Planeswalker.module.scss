@@ -7,6 +7,21 @@
   line-height: 0.97;
   left: 272px;
   width: 1100px;
+
+  // Inline mana symbols (the planeswalker render does not carry `.m15 .text i`).
+  // On the 2026 print (Jace, Multiverse Architect, FRC) the circle is ≈1.18×
+  // the ascender height, its top level with the ascenders and its bottom
+  // ≈0.15 of the ascender height below the baseline.
+  :global(.ms) {
+    position: relative;
+    top: -0.03em;
+    margin-top: 0;
+    font-size: 0.66em;
+  }
+
+  :global(.ms) + :global(.ms) {
+    margin-left: 0.13em;
+  }
 }
 
 // Abilities without a loyalty marker have no icon column to clear,
