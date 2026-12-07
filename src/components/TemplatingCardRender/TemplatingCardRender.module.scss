@@ -356,12 +356,13 @@
   // printed ones. Thicken them with a stroke everywhere (cost and rules text).
   // In the cost they would otherwise get the 1.3x color-glyph scale above,
   // which makes them too tall and lets "10" spill out of its circle; the
-  // printed numeral is ≈0.8 of the circle, centered (2026 prints).
+  // printed numeral is ≈0.8 of the circle, centered (2026 prints). In rules
+  // text it is smaller, ≈0.72 of the circle and also centered (Red Alert!, TRK).
   @each $n in (0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 x y z) {
     :global(.ms-cost.ms-#{$n})::before {
       display: inline-block;
       -webkit-text-stroke: 0.06em currentColor;
-      transform: translateY(-0.06em);
+      transform: translateY(-0.04em) scale(0.86);
     }
 
     .cost :global(.ms-cost.ms-#{$n})::before,
