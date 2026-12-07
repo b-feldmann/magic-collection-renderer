@@ -121,6 +121,23 @@ describe('CardEditor - templating hints', () => {
     expect(within(items[1]).getByRole('button', { name: 'Use "enters"' })).toBeDefined();
   });
 
+  it('shows the whole line as the fix leaves it, with the change marked', () => {
+    renderEditor(makeCard(['Flying', 'When ~ enters the battlefield, draw a card.']));
+
+    const [, enters] = within(getHints()).getAllByRole('listitem');
+    expect(enters.textContent).toContain('After fix:');
+    // Without the removed words, the preview reads as the fixed line.
+    const after = (enters.querySelector('p:last-of-type q') as HTMLElement).cloneNode(true);
+    (after as HTMLElement).querySelectorAll('del').forEach(removed => removed.remove());
+    expect(after.textContent).toBe('When ~ enters, draw a card.');
+    expect(enters.querySelector('del')?.textContent).toMatch(/^removed: \s*the battlefield\s*$/);
+  });
+
+  it('shows no fixed line for hints without a fix', () => {
+    renderEditor(makeCard(['Choose two --', '* Draw a card.']));
+    expect(getHints().textContent).not.toContain('After fix:');
+  });
+
   it('marks text that renders wrong as a warning', () => {
     renderEditor(makeCard(['[Enrag] Draw a card.']));
     expect(within(getHints()).getByRole('img', { name: 'Warning' })).toBeDefined();

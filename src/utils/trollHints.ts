@@ -154,6 +154,48 @@ export const TROLL_REMARKS: Record<RulesTextLintRule, string[]> = {
     'You typed all of that by hand? You poor thing.',
     "There's a shortcut, but I see you have plenty of time.",
   ],
+  'draft-text': [
+    "Ah, a note to self. I'm sure future you will love it.",
+    'Bold move, printing your to-do list on the card.',
+  ],
+  spelling: [
+    'Spell check exists, but I respect the commitment.',
+    "I'm sure that's how they spell it somewhere.",
+  ],
+  possessive: [
+    'The apostrophe misses you. It told me so.',
+    "Apostrophes are free, you know. Take one, they're on the house.",
+  ],
+  contraction: [
+    'Very formal. Did the card put on a tie?',
+    'Saving letters is not your thing, I see.',
+  ],
+  comma: [
+    'A comma would let the reader breathe, but who needs air.',
+    "Don't stop now, the sentence is on a roll.",
+  ],
+  opponent: ['Just the one opponent? How cozy.', 'Commander players send their regards.'],
+  'life-subject': [
+    "Life doesn't gain itself. Well, apparently it does here.",
+    "Whose life, though? I'm on the edge of my seat.",
+  ],
+  'damage-source': ['Damage from nowhere. Spooky.', "Someone deals the damage, I'm sure. Someone."],
+  'power-toughness': [
+    'Close enough, I suppose. Rules are more of a suggestion anyway.',
+    'Ah yes, the creature simply *has* it. Like a hat.',
+  ],
+  counters: [
+    'I see the counters are on a need-to-know basis.',
+    'So many counters, so few words to place them.',
+  ],
+  'keyword-period': [
+    'A period after one word. Very dramatic.',
+    'Flying. Full stop. End of discussion.',
+  ],
+  wording: [
+    "It's understandable. Just not how anyone else says it.",
+    'Creative wording! The rules team will be thrilled.',
+  ],
 };
 
 // The same hint keeps its remark while the card is edited; hints of neighboring lines differ.

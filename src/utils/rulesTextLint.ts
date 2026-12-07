@@ -75,7 +75,19 @@ export type RulesTextLintRule =
   | 'keyword-placement'
   | 'token-card'
   | 'token-reference'
-  | 'token-shorthand';
+  | 'token-shorthand'
+  | 'draft-text'
+  | 'spelling'
+  | 'possessive'
+  | 'contraction'
+  | 'comma'
+  | 'opponent'
+  | 'life-subject'
+  | 'damage-source'
+  | 'power-toughness'
+  | 'counters'
+  | 'keyword-period'
+  | 'wording';
 
 export interface LintFieldFix {
   label: string;
@@ -481,6 +493,17 @@ const pronouns: Check = ({ body }) => [
     severity: 'suggestion' as const,
     message: `Cards say "they" instead of "${match[0]}" (with a plural verb: "they control").`,
   })),
+  // "put a counter on him": a card is "it", even a legendary one.
+  ...(/\b(?:he|she|him|her|his|hers)\b/i.test(body.replace(/\bhis or her\b|\bhe or she\b/gi, ''))
+    ? [
+        {
+          rule: 'pronoun' as const,
+          severity: 'suggestion' as const,
+          message:
+            'Cards refer to a card or permanent as "it" ("its"), never "he" or "she", even a legendary one. Players are "they".',
+        },
+      ]
+    : []),
 ];
 
 const untilEndOfTurn: Check = ({ body }) =>
@@ -571,6 +594,30 @@ const capitalization: Check = ({ body }) => {
       message: 'Start each ability with a capital letter.',
       fixed: capitalize(body),
       fixLabel: `Use "${capitalize(body.split(/[\s,]/)[0])}"`,
+    });
+  }
+  // "Draw a card. you lose 1 life." and "{t}: put a counter …": a sentence and the effect of an
+  // activated ability start with a capital letter. Quoted abilities are checked the same way.
+  const cost = activatedCost(body);
+  const starts = [
+    // Not after an ellipsis: "Look at the top card of your library... then draw a card."
+    ...[...body.matchAll(/(?<!\.)[.!?]\s+(?=[a-z])/g)].map(match => match.index + match[0].length),
+    ...(cost && /^:\s*[a-z]/.test(body.slice(cost.colon))
+      ? [cost.colon + body.slice(cost.colon).match(/^:\s*/)![0].length]
+      : []),
+  ];
+  if (starts.length) {
+    const fixed = starts.reduce(
+      (text, index) => replaceAt(text, index, 1, text.charAt(index).toUpperCase()),
+      body,
+    );
+    findings.push({
+      rule: 'capitalization',
+      severity: 'suggestion',
+      message:
+        "Each sentence, and the effect after an activated ability's colon, starts with a capital letter.",
+      fixed,
+      fixLabel: 'Capitalize',
     });
   }
   // Keywords after the first one in a keyword line are lower case: "Flying, trample".
@@ -683,7 +730,7 @@ const activatedAbility: Check = ({ body: wholeBody }) => {
 
   const colon = body.search(/:\s*\S/);
   const cost = colon > 0 ? body.slice(0, colon) : '';
-  if (!cost || /["“]/.test(cost)) return [];
+  if (!cost || /["“„]/.test(cost)) return [];
   const parts = cost.split(/,\s*/).map(part => part.trim());
   const ranks = parts.map(costPartRank);
   if (ranks.every((rank, index) => index === 0 || ranks[index - 1] <= rank)) return [];
@@ -850,11 +897,17 @@ const COUNT_BEFORE_NOUN = new RegExp(
 );
 // "Create 2 1/1 white Soldier creature tokens", "Choose 2 —".
 const COUNT_AFTER_VERB = /\b(?:creates?|chooses?)\s+(\d{1,2})\b/gi;
+// "7 or more lands", "2 or more land cards", "3 or fewer cards in hand".
+const COUNT_OR_MORE = new RegExp(
+  String.raw`(?<![\w{}/+\-−.$])\d{1,2}(?= or (?:more|fewer) (?:[A-Za-z+\-/]+\s+){0,2}(?:${COUNTED_NOUN}|(?:creature |card |land )?types?\b))`,
+  'g',
+);
 
 // Counts of objects are spelled out; damage, life and keyword numbers ("Scry 2") stay digits.
 const numberWords: Check = ({ body }) => {
   const counts = new Map<number, string>();
   for (const match of body.matchAll(COUNT_BEFORE_NOUN)) counts.set(match.index, match[0]);
+  for (const match of body.matchAll(COUNT_OR_MORE)) counts.set(match.index, match[0]);
   for (const match of body.matchAll(COUNT_AFTER_VERB)) {
     counts.set(match.index + match[0].length - match[1].length, match[1]);
   }
@@ -886,6 +939,41 @@ const numberWords: Check = ({ body }) => {
       ];
     });
 };
+
+// Damage and life are amounts, written as digits: "deals 1 damage", "you gain 3 life".
+const AMOUNT_WORD = new RegExp(
+  String.raw`\b(${NUMBER_WORDS.slice(1).join('|')})(?= (?:damage|life)\b)`,
+  'gi',
+);
+// "mill 2" is worded "mill two cards".
+const MILL_DIGITS = /\b(mills?) (\d{1,2})\b(?!\s*(?:cards?\b|[/+]))/gi;
+
+const amountDigits: Check = ({ body }) => [
+  ...[...body.matchAll(AMOUNT_WORD)].map(match => {
+    const digits = String(NUMBER_WORDS.indexOf(match[1].toLowerCase()));
+    return {
+      rule: 'number-words' as const,
+      severity: 'suggestion' as const,
+      message: `Damage and life are written as digits: "${digits} ${body.slice(match.index + match[0].length + 1).split(/\W/)[0]}".`,
+      fixed: replaceAt(body, match.index, match[1].length, digits),
+      fixLabel: `Use "${digits}"`,
+    };
+  }),
+  ...[...body.matchAll(MILL_DIGITS)].flatMap((match): Finding[] => {
+    const word = NUMBER_WORDS[Number(match[2])];
+    if (!word) return [];
+    const count = match[2] === '1' ? 'a card' : `${word} cards`;
+    return [
+      {
+        rule: 'number-words',
+        severity: 'suggestion',
+        message: `Milling is worded "${match[1].toLowerCase()} ${count}".`,
+        fixed: replaceAt(body, match.index, match[0].length, `${match[1]} ${count}`),
+        fixLabel: `Use "${match[1].toLowerCase()} ${count}"`,
+      },
+    ];
+  }),
+];
 
 const SELF_SUBJECT = String.raw`(?:~|this [A-Za-z]+)`;
 // Events that can happen again to the same object trigger "Whenever".
@@ -999,20 +1087,514 @@ const article: Check = ({ body }) =>
 const spacing: Check = ({ body }) => {
   const fixed = body
     .replace(/(\S) {2,}(?=\S)/g, '$1 ')
-    .replace(/(\S) +(?=[.,;:!?](?:\s|$))/g, '$1');
+    .replace(/(\S) +(?=[.,;:!?](?:\s|$))/g, '$1')
+    // "{r},{t}" → "{r}, {t}"; "1,000" stays.
+    .replace(/,(?=[^\s\d"”'’)\]])/g, ', ');
   if (fixed === body) return [];
   return [
     {
       rule: 'spacing',
       severity: 'suggestion',
-      message: 'This line has a double space or a space before punctuation.',
+      message:
+        'This line has a double space, a space before punctuation or no space after a comma.',
       fixed,
       fixLabel: 'Fix spacing',
     },
   ];
 };
 
+// A check that replaces phrases: each match of each pattern is a finding with its own fix.
+interface PhraseFix {
+  pattern: RegExp;
+  replace: (match: RegExpMatchArray, body: string) => string | null;
+  message: (match: RegExpMatchArray, replacement: string) => string;
+  label?: (replacement: string) => string;
+}
+
+const phraseCheck =
+  (rule: RulesTextLintRule, fixes: PhraseFix[]): Check =>
+  ({ body }) =>
+    fixes.flatMap(({ pattern, replace, message, label }) =>
+      [...body.matchAll(pattern)].flatMap((match): Finding[] => {
+        const replacement = replace(match, body);
+        if (replacement === null) return [];
+        return [
+          {
+            rule,
+            severity: 'suggestion',
+            message: message(match, replacement),
+            fixed: replaceAt(body, match.index, match[0].length, replacement),
+            fixLabel: label ? label(replacement) : `Use "${replacement.trim()}"`,
+          },
+        ];
+      }),
+    );
+
+// Notes left in the text: "... MATZE PLS HELP", "sacrifice/destroy?", "<insert templating>".
+const DRAFT_TEXT = /\?|(?:^|\s)(?:\.{3}|…)(?=\s|$)|<[^<>]*>|\b(?:TODO|TBD|FIXME|PLS|XXX)\b/;
+
+const draftText: Check = ({ body }) => {
+  const match = body.match(DRAFT_TEXT);
+  if (!match) return [];
+  return [
+    {
+      rule: 'draft-text',
+      severity: 'warning',
+      message: `"${match[0].trim()}" looks like a note or a placeholder. It's printed as typed.`,
+    },
+  ];
+};
+
+const MISSPELLINGS: [RegExp, string][] = [
+  [/\bendstep/gi, 'end step'],
+  [/\bcolour/gi, 'color'],
+  [/\bmulticoloured\b/gi, 'multicolored'],
+  [/\bbattle(?:filed|feild|fied)\b/gi, 'battlefield'],
+  [/\bbatt?efield\b/gi, 'battlefield'],
+  [/\bsacrif(?:ce|ise|e)\b/gi, 'sacrifice'],
+  [/\bthrird\b/gi, 'third'],
+  [/\buntill\b/gi, 'until'],
+  [/\blibary\b/gi, 'library'],
+  [/\bgraveyeard\b/gi, 'graveyard'],
+  [/\bopponant/gi, 'opponent'],
+  [/\bget's\b/gi, 'gets'],
+  [/\bloose(s?)\b/gi, 'lose'],
+  [/\bmay be spend\b/gi, 'may be spent'],
+  [/\bequals to\b/gi, 'equal to'],
+];
+
+// "When this creatures enters" → "When this creature enters".
+const THIS_PLURAL =
+  /\b(this (?:creature|artifact|enchantment|land|permanent|card|Equipment|Vehicle|Aura|Saga))s(?= (?:enters|dies|attacks|blocks|deals|gets|has|is|becomes|leaves)\b)/gi;
+// "Whenever your draw your second card" → "you draw".
+const YOUR_VERB =
+  /\b((?:When|Whenever|If|As long as) )your(?= (?:draw|cast|gain|lose|discard|sacrifice|attack|control|play|cycle|mill)\b)/gi;
+
+const spelling: Check = ({ body, mechanics }) => {
+  const findings: Finding[] = [];
+  const add = (index: number, length: number, replacement: string, typed: string) =>
+    findings.push({
+      rule: 'spelling',
+      severity: 'suggestion',
+      message: `Write "${replacement}" instead of "${typed}".`,
+      fixed: replaceAt(body, index, length, replacement),
+      fixLabel: `Use "${replacement}"`,
+    });
+
+  MISSPELLINGS.forEach(([pattern, correct]) => {
+    for (const match of body.matchAll(pattern)) {
+      const [typed] = match;
+      // "looses" → "loses".
+      const suffix = /^loose/i.test(typed) ? typed.slice(5) : '';
+      add(match.index, typed.length, matchCase(typed, correct + suffix), typed);
+    }
+  });
+  for (const match of body.matchAll(THIS_PLURAL)) {
+    add(match.index, match[0].length, match[1], match[0]);
+  }
+  for (const match of body.matchAll(YOUR_VERB)) {
+    add(match.index + match[1].length, 4, 'you', 'your');
+  }
+
+  // A capital I typed for a lower case l: "FIashback", "FIying".
+  const known = new Set([
+    ...KEYWORDS,
+    ...mechanics.map(mechanic => mechanic.name.trim().split(/\s+/)[0].toLowerCase()),
+  ]);
+  for (const match of body.matchAll(/\b[A-Za-z]*I[a-z]+\b/g)) {
+    const candidate = match[0].replace(/I(?=[a-z])/g, 'l');
+    if (known.has(candidate.toLowerCase()) && !known.has(match[0].toLowerCase())) {
+      add(match.index, match[0].length, candidate, match[0]);
+    }
+  }
+  return findings;
+};
+
+// "its owners hand", "under your opponents control", "enchanted players upkeep".
+const POSSESSIVE =
+  /\b(its|their|your|enchanted|that|each|target) (owner|player|controller|opponent)s (hands?|library|libraries|graveyards?|upkeep|control)\b/gi;
+
+const possessive: Check = ({ body }) =>
+  [...body.matchAll(POSSESSIVE)].flatMap((match): Finding[] => {
+    const [phrase, determiner, noun, thing] = match;
+    // "Creatures your opponents control": here "control" is the verb.
+    if (/^control$/i.test(thing) && !/\bunder\s+$/i.test(body.slice(0, match.index))) return [];
+    const owner = /^(?:their|your)$/i.test(determiner) ? `${noun}s'` : `${noun}'s`;
+    const replacement = `${determiner} ${owner} ${thing}`;
+    return [
+      {
+        rule: 'possessive',
+        severity: 'suggestion',
+        message: `The possessive needs an apostrophe: "${replacement}".`,
+        fixed: replaceAt(body, match.index, phrase.length, replacement),
+        fixLabel: `Use "${owner}"`,
+      },
+    ];
+  });
+
+const CONTRACTIONS: Record<string, string> = {
+  cannot: "can't",
+  'can not': "can't",
+  'do not': "don't",
+  'does not': "doesn't",
+  'did not': "didn't",
+  'is not': "isn't",
+  'are not': "aren't",
+  'was not': "wasn't",
+  'were not': "weren't",
+  "it's not": "it isn't",
+  'it’s not': 'it isn’t',
+};
+
+const contraction = phraseCheck('contraction', [
+  {
+    pattern:
+      /\b(?:cannot|can not|do not|does not|did not|is not|are not|was not|were not|it['’]s not)\b/gi,
+    replace: ([typed]) => matchCase(typed, CONTRACTIONS[typed.toLowerCase()]),
+    message: ([typed], replacement) =>
+      `Cards use contractions: "${replacement.toLowerCase()}" instead of "${typed.toLowerCase()}".`,
+  },
+]);
+
+const TRIGGER_VERBS =
+  'put|create|draw|exile|return|destroy|target|tap|untap|each|search|scry|surveil|mill|sacrifice|add|counter|look|reveal|discard|gain|~';
+
+const comma = phraseCheck('comma', [
+  {
+    // "When this artifact enters put …" → "When this artifact enters, put …".
+    pattern: new RegExp(
+      String.raw`^(?:When|Whenever)\b[^,.:;"“]*?\b(?:enters|dies|attacks|blocks|leaves the battlefield|is dealt damage|becomes tapped)(?= (?:${TRIGGER_VERBS})(?:\s|$))`,
+      'gi',
+    ),
+    replace: ([typed]) => `${typed},`,
+    message: () => 'A comma separates the trigger from its effect: "When this creature enters, …".',
+    label: () => 'Add comma',
+  },
+  {
+    // "At the beginning of your end step if …" → "At the beginning of your end step, if …".
+    pattern:
+      /^At the beginning of [\w'’ ]*?(?:upkeep|end ?step|draw step|main phase|combat on (?:your|each) turn|combat)(?= (?!(?:and|or|step|on)\b)[a-z~])/gi,
+    replace: ([typed]) => `${typed},`,
+    message: () =>
+      'A comma follows the trigger condition: "At the beginning of your upkeep, if …" or "…, draw a card."',
+    label: () => 'Add comma',
+  },
+  {
+    // "If you do counter that card." → "If you do, counter that card."
+    pattern:
+      /\b(?:If|When) (?:you|they|that player|a player) (?:do|does|don't|doesn't)(?= (?!not\b)[a-z~{])/g,
+    replace: ([typed]) => `${typed},`,
+    message: ([typed]) => `A comma follows "${typed}".`,
+    label: () => 'Add comma',
+  },
+  {
+    // "can't attack or block, unless you control …" → no comma before "unless".
+    pattern: /, unless\b/g,
+    replace: () => ' unless',
+    message: () => 'There is no comma before "unless".',
+    label: () => 'Remove comma',
+  },
+]);
+
+const opponent = phraseCheck('opponent', [
+  {
+    pattern: /\byour opponent(?!s\b)/gi,
+    replace: ([typed]) => matchCase(typed, 'an opponent'),
+    message: () =>
+      'Cards are written for games with more than two players: "an opponent", "target opponent" or "each opponent".',
+  },
+]);
+
+// "Gain 3 life." → "You gain 3 life."; "draw two cards and lose 2 life" → "and you lose 2 life".
+const LIFE_WITHOUT_SUBJECT =
+  /(?:^|(?<=[.:;—,]\s+|--\s+|\b(?:then|and)\s+))(gain|lose)(?= (?:\d+ |X |[a-z]+ )?life\b)/gi;
+
+const lifeSubject: Check = ({ body }) =>
+  [...body.matchAll(LIFE_WITHOUT_SUBJECT)].map(match => {
+    const verb = match[1].toLowerCase();
+    const replacement = startsSentence(body, match.index) ? `You ${verb}` : `you ${verb}`;
+    return {
+      rule: 'life-subject',
+      severity: 'suggestion',
+      message: `A player gains and loses life, so cards say "you ${verb} …".`,
+      fixed: replaceAt(body, match.index, match[1].length, replacement),
+      fixLabel: `Use "${replacement}"`,
+    };
+  });
+
+// "Deal 2 damage to any target." → "This creature deals 2 damage …"; damage always has a source.
+const DAMAGE_WITHOUT_SOURCE =
+  /(?:^|(?<=[.:;—,]\s+|--\s+|\bthen\s+))(deal)(?= (?:\d+|X|half|damage)\b)/gi;
+
+const damageSource: Check = ({ body, selfNoun }) =>
+  [...body.matchAll(DAMAGE_WITHOUT_SOURCE)].map(match => {
+    const subject = selfNoun ? `this ${selfNoun}` : '~';
+    const replacement = `${startsSentence(body, match.index) ? capitalize(subject) : subject} deals`;
+    return {
+      rule: 'damage-source',
+      severity: 'suggestion',
+      message: `Damage needs a source: "${subject} deals …".`,
+      fixed: replaceAt(body, match.index, match[1].length, replacement),
+      fixLabel: `Use "${replacement}"`,
+    };
+  });
+
+const PT_CHANGE = String.raw`[+\-−][\dX]+\/[+\-−][\dX]+`;
+
+const powerToughness = phraseCheck('power-toughness', [
+  {
+    // "have +1/+1 and vigilance" → "get +1/+1 and have vigilance".
+    pattern: new RegExp(
+      String.raw`\b(has|have) (${PT_CHANGE})(?: and (?!(?:has|have|gets?|gains?|loses?|can't|is|are)\b))?`,
+      'gi',
+    ),
+    replace: ([typed, verb, change]) => {
+      const get = verb.toLowerCase() === 'has' ? 'gets' : 'get';
+      const keeps = / and $/.test(typed) ? ` and ${verb.toLowerCase()} ` : '';
+      return `${get} ${change}${keeps}`;
+    },
+    message: ([, verb]) =>
+      `Power and toughness changes are worded "${verb.toLowerCase() === 'has' ? 'gets' : 'get'} +1/+1", not "${verb.toLowerCase()}".`,
+    label: replacement => `Use "${replacement.split(' ')[0]}"`,
+  },
+  {
+    pattern: /\bbase stats\b/gi,
+    replace: ([typed]) => matchCase(typed, 'base power and toughness'),
+    message: () => 'Cards say "base power and toughness 1/1".',
+  },
+]);
+
+const counters = phraseCheck('counters', [
+  {
+    // "Put a +1/+1 on target creature" → "a +1/+1 counter".
+    pattern: new RegExp(String.raw`\ban? ${PT_CHANGE}(?= on\b)`, 'g'),
+    replace: ([typed]) => `${typed} counter`,
+    message: () => 'Write "counter" after the kind of counter: "a +1/+1 counter".',
+    label: () => 'Add "counter"',
+  },
+  {
+    // "the number of evolution counter on ~" → "counters".
+    pattern: /\b(number of (?:[\w+\-/]+ )?)counter(?= on\b)/gi,
+    replace: ([, before]) => `${before}counters`,
+    message: () => 'Write "the number of … counters on …".',
+    label: () => 'Use "counters"',
+  },
+  {
+    // "enters with three shiny blue counters." → "… counters on it."
+    pattern: /\benters? with [^.;]*?\bcounters?\b/gi,
+    replace: (match, body) => {
+      const [typed] = match;
+      const rest = body.slice(match.index! + typed.length).split(/[.;]/)[0];
+      return /^\s+on\b/.test(rest) || /\bon (?:it|them)\b/.test(rest) ? null : `${typed} on it`;
+    },
+    message: () => 'A permanent "enters with … counters on it".',
+    label: () => 'Add "on it"',
+  },
+]);
+
+const BARE_KEYWORD = new RegExp(
+  String.raw`^(?:(?:${KEYWORDS.join('|')})(?:\s+(?:\{[^{}]+\})+|\s+\d+)?|protection from [\w ]+)$`,
+  'i',
+);
+
+// "Vigilance." or "Enchant creature." — keyword lines have no period.
+const keywordPeriod: Check = ({ body }) => {
+  const text = body.trimEnd();
+  if (!text.endsWith('.') || text.endsWith('..')) return [];
+  const withoutPeriod = text.slice(0, -1);
+  const isKeywords =
+    /^enchant [\w' ]+$/i.test(withoutPeriod) ||
+    withoutPeriod.split(/,\s*/).every(part => BARE_KEYWORD.test(part.trim()));
+  if (!isKeywords) return [];
+  return [
+    {
+      rule: 'keyword-period',
+      severity: 'suggestion',
+      message: 'A line of keywords has no period.',
+      fixed: withoutPeriod,
+      fixLabel: 'Remove period',
+    },
+  ];
+};
+
+const wording = phraseCheck('wording', [
+  {
+    pattern:
+      /\b(put (?:it|that card|them|those cards)) in (?=(?:your|its owner['’]s|their owners['’]) hands?\b)/gi,
+    replace: ([, put]) => `${put} into `,
+    message: () => 'A card is put "into" a hand.',
+    label: () => 'Use "into"',
+  },
+  {
+    pattern: /\b(discard (?:a|one|two|three|four|X) cards?) from your hand\b/gi,
+    replace: ([, discard]) => discard,
+    message: () => 'Cards are discarded from your hand anyway: "Discard a card."',
+    label: () => 'Remove "from your hand"',
+  },
+  {
+    pattern: /\bActivate this ability only\b/gi,
+    replace: ([typed]) => matchCase(typed, 'activate only'),
+    message: () => 'Current cards say "Activate only …".',
+  },
+  {
+    pattern: /\bface down(?= (?:creatures?|cards?|piles?|permanents?|spells?)\b)/gi,
+    replace: ([typed]) => matchCase(typed, 'face-down'),
+    message: () =>
+      'In front of a noun it\'s "face-down creature"; after a verb it stays "cast it face down".',
+  },
+  {
+    pattern: /\bwhere \{X\} is\b/gi,
+    replace: ([typed]) => typed.replace(/\{X\}/i, 'X'),
+    message: () => 'The variable in "where X is" is a plain X, not the mana symbol {X}.',
+    label: () => 'Use "X"',
+  },
+  {
+    pattern:
+      /\bor less(?= (?:cards?|creatures?|lands?|permanents?|spells?|tokens?|players?|opponents?|counters?)\b)/gi,
+    replace: ([typed]) => matchCase(typed, 'or fewer'),
+    message: () =>
+      'Counted things are "or fewer" ("two or fewer cards"); values are "or less" ("mana value 2 or less").',
+  },
+  {
+    pattern: /\benters or leaves\b(?! the battlefield)/gi,
+    replace: ([typed]) => `${typed} the battlefield`,
+    message: () => 'Cards still say "enters or leaves the battlefield".',
+  },
+  {
+    pattern: /„([^“”"„]*)[“”]/g,
+    replace: ([, quoted]) => `"${quoted}"`,
+    message: () => 'Quoted abilities use English quotation marks: "…".',
+    label: () => 'Use English quotes',
+  },
+]);
+
+// Words of a sentence that are lower case in the middle of it.
+const KEYWORD_ANYWHERE = new RegExp(String.raw`\b(?:${KEYWORDS.join('|')})\b`, 'gi');
+const TYPE_WORD =
+  /\b(?:Instants?|Sorcery|Sorceries|Creatures?|Artifacts?|Enchantments?|Lands?|Planeswalkers?|Spells?|Abilities|Ability|Library|Graveyard|Hand|Battlefield|Counters?|Tokens?)\b/g;
+const LOWERCASE_SUBTYPE =
+  /\b(?:food|treasure|clue|equipment|vehicle|aura|saga|mountain|swamp|island|forest|plains|phyrexian)s?\b(?!\s+(?:tokens?|counters?)\b)/g;
+
+// In the middle of a sentence after a lower case word: "with Flying", "an Instant or Sorcery".
+const isMidSentence = (body: string, index: number, length: number) =>
+  !startsSentence(body, index) &&
+  /[\p{Ll}\d]\s$/u.test(body.slice(0, index)) &&
+  // A name: "Flying Squirrel".
+  !/^\s+[A-Z]/.test(body.slice(index + length));
+
+const wordCase: Check = ({ body }) => {
+  const findings: Finding[] = [];
+  const keywordLine = isKeywordLine(body);
+  for (const match of body.matchAll(KEYWORD_ANYWHERE)) {
+    const [word] = match;
+    if (!/[A-Z]/.test(word) || startsSentence(body, match.index)) continue;
+    const before = body.slice(0, match.index);
+    const afterComma = /,\s$/.test(before);
+    // The keyword-line check handles keywords after a comma in a line of keywords.
+    if (afterComma ? keywordLine : !isMidSentence(body, match.index, word.length)) continue;
+    findings.push({
+      rule: 'capitalization',
+      severity: 'suggestion',
+      message: `Keywords in a sentence are lower case: "${word.toLowerCase()}".`,
+      fixed: replaceAt(body, match.index, word.length, word.toLowerCase()),
+      fixLabel: `Use "${word.toLowerCase()}"`,
+    });
+  }
+  for (const match of body.matchAll(TYPE_WORD)) {
+    const [word] = match;
+    if (!isMidSentence(body, match.index, word.length)) continue;
+    findings.push({
+      rule: 'capitalization',
+      severity: 'suggestion',
+      message: `Card types, zones, "spell" and "ability" are lower case in a sentence: "${word.toLowerCase()}".`,
+      fixed: replaceAt(body, match.index, word.length, word.toLowerCase()),
+      fixLabel: `Use "${word.toLowerCase()}"`,
+    });
+  }
+  for (const match of body.matchAll(LOWERCASE_SUBTYPE)) {
+    const [word] = match;
+    findings.push({
+      rule: 'capitalization',
+      severity: 'suggestion',
+      message: `Subtypes start with a capital letter: "${capitalize(word)}".`,
+      fixed: replaceAt(body, match.index, 1, word.charAt(0).toUpperCase()),
+      fixLabel: `Use "${capitalize(word)}"`,
+    });
+  }
+  return findings;
+};
+
+// The cost of an activated ability, after its ability word, and where it starts in the body.
+const activatedCost = (body: string) => {
+  const start = body.match(COST_PREFIX)?.[0].length ?? 0;
+  const rest = body.slice(start);
+  const colon = rest.search(/:\s*\S/);
+  if (colon <= 0) return undefined;
+  const cost = rest.slice(0, colon);
+  // A sentence with a colon, or a quoted ability.
+  if (/["“„.]/.test(cost) || !/\{[^{}]+\}/.test(cost)) return undefined;
+  return { start, cost, colon: start + colon };
+};
+
+const costFormat: Check = ({ body }) => {
+  const found = activatedCost(body);
+  if (!found) return [];
+  const { start, cost, colon } = found;
+  const findings: Finding[] = [];
+
+  // "{3}{t}: …" → "{3}, {t}: …".
+  const tapAfterMana = cost.match(/\{(?!(?:t|q|ut)\})[^{}]+\}(?=\{(?:t|q|ut)\})/i);
+  if (tapAfterMana?.index !== undefined) {
+    const at = start + tapAfterMana.index + tapAfterMana[0].length;
+    findings.push({
+      rule: 'activated-ability',
+      severity: 'suggestion',
+      message: 'A comma separates the mana from {T} in a cost: "{3}, {T}: …".',
+      fixed: replaceAt(body, at, 0, ', '),
+      fixLabel: 'Add comma',
+    });
+  }
+
+  // "{1}, {t}, sacrifice a creature: …" → "Sacrifice".
+  let offset = start;
+  let capitalized = body;
+  cost.split(/(,\s*)/).forEach((part, index) => {
+    if (index > 0 && index % 2 === 0 && /^[a-z]/.test(part)) {
+      capitalized = replaceAt(capitalized, offset, 1, part.charAt(0).toUpperCase());
+    }
+    offset += part.length;
+  });
+  if (capitalized !== body) {
+    findings.push({
+      rule: 'capitalization',
+      severity: 'suggestion',
+      message:
+        'Each part of a cost starts with a capital letter: "{1}, {T}, Sacrifice a creature: …".',
+      fixed: capitalized,
+      fixLabel: 'Capitalize cost',
+    });
+  }
+
+  // "{2}, {t}: Sacrifice this artifact: You gain 3 life." — the sacrifice is part of the cost.
+  if (
+    /^:\s*(?:Sacrifice|Exile|Discard|Remove|Pay|Tap|Untap|Return|Put|Reveal|Mill)\b[^.:"“]*?:\s*\S/i.test(
+      body.slice(colon),
+    )
+  ) {
+    findings.push({
+      rule: 'activated-ability',
+      severity: 'suggestion',
+      message:
+        'This ability has two colons. Everything before the effect is part of the cost: "{2}, {T}, Sacrifice this artifact: …".',
+      fixed: replaceAt(body, colon, 1, ','),
+      fixLabel: 'Move into cost',
+    });
+  }
+  return findings;
+};
+
 const CHECKS: Check[] = [
+  draftText,
   unknownSymbols,
   unclosedSymbols,
   unknownMechanics,
@@ -1030,17 +1612,31 @@ const CHECKS: Check[] = [
   createToken,
   tokenWithColon,
   numberWords,
+  amountDigits,
   whenWhenever,
   dies,
   outdatedTerms,
+  wording,
+  contraction,
+  opponent,
+  lifeSubject,
+  damageSource,
+  powerToughness,
+  counters,
+  possessive,
+  spelling,
   article,
   spacing,
+  comma,
   capitalization,
+  wordCase,
   tokenSubtypeCase,
   unusedTokenReference,
   missingPeriod,
+  keywordPeriod,
   doublePunctuation,
   activatedAbility,
+  costFormat,
 ];
 
 interface LineFormat {
@@ -1206,7 +1802,7 @@ const offColorCost: StructureCheck = ({ field, bodies, colors }) => {
   return bodies.flatMap((body, index): StructureFinding[] => {
     const colon = body.search(/:\s*\S/);
     const cost = colon > 0 ? body.slice(0, colon) : '';
-    if (!cost || /["“]/.test(cost)) return [];
+    if (!cost || /["“„]/.test(cost)) return [];
     const offColor = (cost.match(/\{[^{}]*\}/g) ?? []).filter(symbol => {
       const costSymbolColors = symbolColors(symbol);
       return costSymbolColors.length > 0 && !costSymbolColors.some(color => colors.has(color));

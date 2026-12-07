@@ -521,6 +521,232 @@ describe('lintCardFace', () => {
     });
   });
 
+  describe('wording and typos', () => {
+    it('warns about notes and placeholders left in the text', () => {
+      expect(rules(['When you cast this spell from exile, ... TODO'])).toContain('draft-text');
+      expect(rules(['You may sacrifice/destroy? a creature.'])).toContain('draft-text');
+      expect(rules(['Prompt <insert templating>'])).toContain('draft-text');
+      expect(rules(['Look at the top card of your library... then draw a card.'])).not.toContain(
+        'draft-text',
+      );
+    });
+
+    it('fixes common misspellings', () => {
+      expect(fixed('At the beginning of your endstep, draw a card.', 'spelling')).toBe(
+        'At the beginning of your end step, draw a card.',
+      );
+      expect(fixed('{t}: Add one mana of any colour.', 'spelling')).toBe(
+        '{t}: Add one mana of any color.',
+      );
+      expect(fixed('Target creature looses flying.', 'spelling')).toBe(
+        'Target creature loses flying.',
+      );
+      expect(fixed('When this creatures enters, draw a card.', 'spelling')).toBe(
+        'When this creature enters, draw a card.',
+      );
+      expect(fixed('Whenever your draw your second card each turn, scry 1.', 'spelling')).toBe(
+        'Whenever you draw your second card each turn, scry 1.',
+      );
+    });
+
+    it('fixes a capital I typed for an l in a keyword or mechanic', () => {
+      expect(fixed('FIying', 'spelling')).toBe('Flying');
+      expect(fixed('[CycIing {2}]', 'spelling')).toBe('[Cycling {2}]');
+      expect(rules(['If you control an Island, draw a card.'])).not.toContain('spelling');
+    });
+
+    it('adds apostrophes to possessives', () => {
+      expect(fixed('Return target creature to its owners hand.', 'possessive')).toBe(
+        "Return target creature to its owner's hand.",
+      );
+      expect(fixed('Return the exiled cards to their owners hands.', 'possessive')).toBe(
+        "Return the exiled cards to their owners' hands.",
+      );
+      expect(fixed('Creatures enter under your opponents control tapped.', 'possessive')).toBe(
+        "Creatures enter under your opponents' control tapped.",
+      );
+      expect(rules(['Creatures your opponents control get -1/-1.'])).toEqual([]);
+    });
+
+    it('uses contractions', () => {
+      expect(fixed('This creature cannot block.', 'contraction')).toBe(
+        "This creature can't block.",
+      );
+      expect(fixed('Destroy target creature you do not control.', 'contraction')).toBe(
+        "Destroy target creature you don't control.",
+      );
+    });
+
+    it('adds the comma after a trigger and after "If you do"', () => {
+      expect(fixed('When this creature enters put a +1/+1 counter on it.', 'comma')).toBe(
+        'When this creature enters, put a +1/+1 counter on it.',
+      );
+      expect(
+        fixed('At the beginning of your upkeep if you control a Forest, scry 1.', 'comma'),
+      ).toBe('At the beginning of your upkeep, if you control a Forest, scry 1.');
+      expect(fixed('You may discard a card. If you do draw a card.', 'comma')).toBe(
+        'You may discard a card. If you do, draw a card.',
+      );
+      expect(fixed("This creature can't block, unless you control a Forest.", 'comma')).toBe(
+        "This creature can't block unless you control a Forest.",
+      );
+      expect(
+        rules([
+          'When this creature enters or dies, draw a card.',
+          'At the beginning of combat on your turn, scry 1.',
+          "If you don't, sacrifice this creature.",
+          'Whenever a creature blocks this creature, draw a card.',
+        ]),
+      ).toEqual([]);
+    });
+
+    it('writes for multiplayer', () => {
+      expect(fixed('Tap target creature your opponent controls.', 'opponent')).toBe(
+        'Tap target creature an opponent controls.',
+      );
+      expect(rules(['Creatures your opponents control get -1/-1.'])).toEqual([]);
+    });
+
+    it('gives life gain and damage a subject', () => {
+      expect(fixed('Scry 2, then gain 2 life.', 'life-subject')).toBe(
+        'Scry 2, then you gain 2 life.',
+      );
+      expect(fixed('{t}: Gain 3 life.', 'life-subject')).toBe('{t}: You gain 3 life.');
+      expect(fixed('You draw two cards and lose 2 life.', 'life-subject')).toBe(
+        'You draw two cards and you lose 2 life.',
+      );
+      expect(
+        fixed('Deal 3 damage to any target.', 'damage-source', {
+          cardTypes: [CardType.Instant],
+          cardStats: '',
+        }),
+      ).toBe('~ deals 3 damage to any target.');
+      expect(
+        fixed('When this creature enters, deal 2 damage to any target.', 'damage-source'),
+      ).toBe('When this creature enters, this creature deals 2 damage to any target.');
+      expect(
+        rules([
+          'You gain 3 life.',
+          'Target creature gains flying until end of turn.',
+          'Each opponent loses 2 life and you gain 2 life.',
+          'This creature deals 2 damage to any target.',
+        ]),
+      ).toEqual([]);
+    });
+
+    it('writes damage and life as digits and milling as cards', () => {
+      expect(fixed('This creature deals one damage to each opponent.', 'number-words')).toBe(
+        'This creature deals 1 damage to each opponent.',
+      );
+      expect(fixed('When this creature enters, mill 2.', 'number-words')).toBe(
+        'When this creature enters, mill two cards.',
+      );
+      expect(fixed('When this creature enters, mill 1.', 'number-words')).toBe(
+        'When this creature enters, mill a card.',
+      );
+      expect(fixed('If you control 7 or more lands, draw a card.', 'number-words')).toBe(
+        'If you control seven or more lands, draw a card.',
+      );
+      expect(
+        rules(['Destroy target creature with mana value 3 or less.', 'Mill two cards.']),
+      ).toEqual([]);
+    });
+
+    it('fixes power and toughness changes and counters', () => {
+      expect(
+        fixed('Other creatures you control have +1/+1 and vigilance.', 'power-toughness'),
+      ).toBe('Other creatures you control get +1/+1 and have vigilance.');
+      expect(fixed('Equipped creature has +2/+0.', 'power-toughness')).toBe(
+        'Equipped creature gets +2/+0.',
+      );
+      expect(fixed('Put a +1/+1 on target creature.', 'counters')).toBe(
+        'Put a +1/+1 counter on target creature.',
+      );
+      expect(fixed('This creature enters with three oil counters.', 'counters')).toBe(
+        'This creature enters with three oil counters on it.',
+      );
+      expect(
+        rules([
+          'This creature enters with a +1/+1 counter, a flying counter, and a reach counter on it.',
+          'This creature has base power and toughness 4/4.',
+        ]),
+      ).toEqual([]);
+    });
+
+    it('removes the period after keywords', () => {
+      expect(fixed('Flying, vigilance.', 'keyword-period')).toBe('Flying, vigilance');
+      expect(rules(['Ward—Discard a card.'])).not.toContain('keyword-period');
+    });
+
+    it('updates other wording', () => {
+      expect(
+        fixed('Search your library for a card, put it in your hand, then shuffle.', 'wording'),
+      ).toBe('Search your library for a card, put it into your hand, then shuffle.');
+      expect(fixed('Discard a card from your hand.', 'wording')).toBe('Discard a card.');
+      expect(fixed('{t}: Draw a card. Activate this ability only once each turn.', 'wording')).toBe(
+        '{t}: Draw a card. Activate only once each turn.',
+      );
+      expect(fixed('Face down creatures you control get +1/+1.', 'wording')).toBe(
+        'Face-down creatures you control get +1/+1.',
+      );
+      expect(fixed('Activate only if you have one or less cards in hand.', 'wording')).toBe(
+        'Activate only if you have one or fewer cards in hand.',
+      );
+      expect(fixed('When this creature enters or leaves, scry 1.', 'wording')).toBe(
+        'When this creature enters or leaves the battlefield, scry 1.',
+      );
+      expect(fixed('It gains „{t}: Add {g}.“', 'wording')).toBe('It gains "{t}: Add {g}."');
+    });
+
+    it('lower-cases keywords and card types in a sentence and capitalizes subtypes', () => {
+      expect(fixed('Create a 1/1 white Bird creature token with Flying.', 'capitalization')).toBe(
+        'Create a 1/1 white Bird creature token with flying.',
+      );
+      expect(fixed('Copy target Instant spell.', 'capitalization')).toBe(
+        'Copy target instant spell.',
+      );
+      expect(fixed('Whenever this vehicle attacks, scry 1.', 'capitalization')).toBe(
+        'Whenever this Vehicle attacks, scry 1.',
+      );
+      expect(fixed('Sacrifice a food: You gain 3 life.', 'capitalization')).toBe(
+        'Sacrifice a Food: You gain 3 life.',
+      );
+      expect(
+        rules([
+          'Flying Squirrel gets +1/+1.',
+          'Exile target artifact or enchantment.',
+          'Put a blood counter on this creature.',
+        ]).filter(rule => rule === 'capitalization'),
+      ).toEqual([]);
+    });
+
+    it('capitalizes sentences, effects and every part of a cost', () => {
+      expect(fixed('{1}, {t}, sacrifice a creature: Draw a card.', 'capitalization')).toBe(
+        '{1}, {t}, Sacrifice a creature: Draw a card.',
+      );
+      expect(fixed('{t}: put a +1/+1 counter on target creature.', 'capitalization')).toBe(
+        '{t}: Put a +1/+1 counter on target creature.',
+      );
+      expect(fixed('Draw a card. you lose 1 life.', 'capitalization')).toBe(
+        'Draw a card. You lose 1 life.',
+      );
+    });
+
+    it('fixes the punctuation of costs', () => {
+      expect(fixed('{3}{t}: Proliferate.', 'activated-ability')).toBe('{3}, {t}: Proliferate.');
+      expect(
+        fixed('{2}, {t}: Sacrifice this artifact: You gain 3 life.', 'activated-ability'),
+      ).toBe('{2}, {t}, Sacrifice this artifact: You gain 3 life.');
+      expect(fixed('{r},{t}: Add {r}{r}.', 'spacing')).toBe('{r}, {t}: Add {r}{r}.');
+      expect(rules(['Its power is 1,000 or less.'])).not.toContain('spacing');
+    });
+
+    it('points out gendered pronouns for cards', () => {
+      expect(rules(['Put a +1/+1 counter on him.'])).toContain('pronoun');
+      expect(rules(['Target player discards a card.'])).toEqual([]);
+    });
+  });
+
   describe('card structure', () => {
     const aura = { cardTypes: [CardType.Enchantment], cardSubTypes: 'Aura', cardStats: '' };
 

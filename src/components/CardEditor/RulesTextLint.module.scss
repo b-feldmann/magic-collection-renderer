@@ -93,6 +93,27 @@
   font-style: italic;
 }
 
+// The whole fixed line, wrapped, so a change at the end of a long line is visible too.
+.preview {
+  margin: 2px 0 0;
+  color: #4d5a4b;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.added {
+  border-radius: 3px;
+  background: #d9f0dc;
+  color: #1f5130;
+  text-decoration: none;
+}
+
+.removed {
+  border-radius: 3px;
+  background: #fbe3e0;
+  color: #8a2f25;
+}
+
 .fixButton {
   max-width: 160px;
 

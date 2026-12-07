@@ -918,6 +918,10 @@ updateLog.push({
       type: ChangeLogFeatureType.Fixed,
       feature: 'PDF export has now all covers that are visible in the app.',
     },
+    {
+      type: ChangeLogFeatureType.Added,
+      feature: 'Mooooorrrreee templating hints',
+    },
   ],
 });
 
