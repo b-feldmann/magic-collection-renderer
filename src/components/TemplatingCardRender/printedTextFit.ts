@@ -1,4 +1,5 @@
 import { balancePrintedLines, resetPrintedLines } from './printedLineBreaks';
+import { wrapAroundPtBox } from './ptCutout';
 
 // How printed M15 rules text shrinks, measured on 2026 prints (TRK, SOS) in
 // the 1500x2100 design space.
@@ -108,6 +109,8 @@ export const afterPrintedRulesFit = (el: HTMLDivElement) => {
   placePrintedRules(el);
   // Centered text moves down by only half the added padding.
   for (let i = 0; i < 4 && lowerPrintedRulesTop(el); i += 1);
+  // Moved text wraps around the P/T box where it ends up.
+  wrapAroundPtBox(el);
 };
 
 let measureContext: CanvasRenderingContext2D | null | undefined;
@@ -264,6 +267,7 @@ export const printedRulesInkFits = (el: HTMLDivElement): boolean => {
   const ctx = getMeasureContext();
   if (!ctx) return true;
   lowerPrintedRulesTop(el);
+  wrapAroundPtBox(el);
 
   const last = lastTextNode(el);
   if (!last) return true;

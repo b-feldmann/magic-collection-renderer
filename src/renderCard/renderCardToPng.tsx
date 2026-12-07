@@ -11,6 +11,7 @@ import { TokenCardMatch } from '../utils/tokenLinks';
 import MechanicInterface from '../interfaces/MechanicInterface';
 import { CARD_WIDTH } from '../utils/constants';
 import waitForStableRender, { nextFrame } from './waitForStableRender';
+import inlineCoverUrls from './inlineCoverUrls';
 import styles from './renderCardToPng.module.scss';
 
 export type CardRenderProps = React.ComponentProps<typeof TemplatingCardRender>;
@@ -30,6 +31,7 @@ export const renderCardToImage = async (
   mechanics: MechanicInterface[],
   { type = 'image/png', quality, scale = 1, tokenCards = [] }: CardImageOptions = {},
 ): Promise<Blob> => {
+  const face = await inlineCoverUrls(props);
   const host = document.createElement('div');
   host.className = styles.host;
   host.setAttribute('aria-hidden', 'true');
@@ -39,7 +41,7 @@ export const renderCardToImage = async (
     root.render(
       <MechanicsContext.Provider value={mechanics}>
         <TokenCardsContext.Provider value={tokenCards}>
-          <TemplatingCardRender {...props} containerWidth={CARD_WIDTH} />
+          <TemplatingCardRender {...face} containerWidth={CARD_WIDTH} />
         </TokenCardsContext.Provider>
       </MechanicsContext.Provider>,
     );

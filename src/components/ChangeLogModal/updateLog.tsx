@@ -902,4 +902,23 @@ updateLog.push({
   ],
 });
 
+updateLog.push({
+  version: '6.1.1',
+  title: 'Rendering Fixes',
+  content: [
+    {
+      type: ChangeLogFeatureType.Fixed,
+      feature: 'Card text does not render over p/t anymore.',
+    },
+    {
+      type: ChangeLogFeatureType.Fixed,
+      feature: 'Numeric mana symbols on planeswalkers are now using the correct size.',
+    },
+    {
+      type: ChangeLogFeatureType.Fixed,
+      feature: 'PDF export has now all covers that are visible in the app.',
+    },
+  ],
+});
+
 export default updateLog;

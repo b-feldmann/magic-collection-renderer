@@ -115,6 +115,7 @@ import parseStats from '../../utils/parseStats';
 import formatCollectorLine from '../../utils/formatCollectorLine';
 import PlaneswalkerCardRender from './PlaneswalkerCardRender';
 import FlavourText from './FlavourText';
+import { PT_BOX_ATTRIBUTE, PtCutout, wrapAroundPtBox } from './ptCutout';
 import getLandColor, { resolveColorIdentity } from '../../utils/getLandColor.ts';
 
 interface TemplatingCardRenderProps {
@@ -273,6 +274,8 @@ const TemplatingCardRender = (rawProps: TemplatingCardRenderProps) => {
   const costRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
   const [titleWidth, setTitleWidth] = useState<number>();
+  // The P/T box image that has loaded; the rules text wraps around it once its size is known.
+  const [loadedPt, setLoadedPt] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     const titleEl = titleRef.current;
@@ -751,6 +754,8 @@ const TemplatingCardRender = (rawProps: TemplatingCardRenderProps) => {
   const hasSecondEvolution = isEvolution && hasSecondLevel({ level2Indicator, level2Text });
   // Evolution cards with stats always render the level P/T; an empty level P/T shows as 0/0.
   const showLevelSpecificPt = isEvolution && hasStats;
+  // The rules text wraps around the P/T box where it reaches into the rules box.
+  const wrapsAroundPt = (isCreature || (isArtifact && vehicle)) && !!pt && !isEvolution;
 
   return (
     <div style={{ height: `${getHeight(containerWidth)}px` }}>
@@ -1092,6 +1097,8 @@ const TemplatingCardRender = (rawProps: TemplatingCardRenderProps) => {
                   className={`${showLevelSpecificPt ? `${styles.levelerPt} ${styles.levelerPtTop}` : ''} ${styles.pt}`}
                   src={pt}
                   alt=""
+                  {...{ [PT_BOX_ATTRIBUTE]: '' }}
+                  onLoad={() => setLoadedPt(pt)}
                 />
               ) : null}
               <div
@@ -1174,11 +1181,15 @@ const TemplatingCardRender = (rawProps: TemplatingCardRenderProps) => {
                   boxFits={isPrintedRulesText ? printedRulesBoxFits : undefined}
                   fits={isPrintedRulesText ? printedRulesInkFits : undefined}
                   beforeFit={beforeRulesFit}
+                  reflow={wrapsAroundPt ? wrapAroundPtBox : undefined}
                   afterFit={afterRulesFit}
                   layout={fitAtDesignSize}
                   className={`${styles.textWrap} ${rulesTextClass}`}
                 >
                   <div>
+                    {wrapsAroundPt && (
+                      <PtCutout placement={loadedPt === pt ? `${artStyle}|${pt}` : null} />
+                    )}
                     {cardText.map((val, i) => (
                       <p
                         key={`card-text-${cardID}-${i}`}

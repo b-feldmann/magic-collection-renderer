@@ -41,6 +41,12 @@ export interface TextResizeProps {
   fits?: (el: HTMLDivElement) => boolean;
   /** Runs before every fit, e.g. to undo placement that must not affect measuring. */
   beforeFit?: (el: HTMLDivElement) => void;
+  /**
+   * Runs once a size is applied, before it is measured (and again for the final
+   * size, before afterFit), e.g. to wrap the text around an obstacle whose
+   * room depends on where the lines fall.
+   */
+  reflow?: (el: HTMLDivElement) => void;
   /** Runs once the final size is applied, e.g. to position the fitted text. */
   afterFit?: (el: HTMLDivElement) => void;
   /**
@@ -84,6 +90,7 @@ const TextResize: React.FC<TextResizeProps> = ({
   boxFits,
   fits,
   beforeFit,
+  reflow,
   afterFit,
   layout,
   className,
@@ -139,6 +146,7 @@ const TextResize: React.FC<TextResizeProps> = ({
       applyScale(size);
       // Styles keyed on data-shrunk (e.g. padding) must apply while measuring.
       el.dataset.shrunk = String(size < maxFontSize);
+      reflow?.(el);
       const fitsBox = boxFits
         ? boxFits(el)
         : el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth;
@@ -181,6 +189,8 @@ const TextResize: React.FC<TextResizeProps> = ({
     }
     // Lets CSS style shrunk text differently (e.g. top-align it like print).
     el.dataset.shrunk = String(size < maxFontSize);
+    // The last size measured may not be the final one.
+    reflow?.(el);
     afterFit?.(el);
     setFontSize(size);
   };

@@ -1,3 +1,5 @@
+import { besidePtCutout } from './ptCutout';
+
 // Printed rules and flavour text is set with a paragraph composer (InDesign's),
 // not line by line: it picks the breaks that leave the least ragged right edge
 // over the whole paragraph. On 2026 prints Grapple with Death breaks
@@ -194,6 +196,9 @@ export const balancePrintedLines = (el: HTMLElement) => {
     const width = p.clientWidth - (parseFloat(style.paddingLeft) || 0) - paddingRight;
     const heightBefore = p.offsetHeight;
     if (width <= 0 || !heightBefore) return;
+    // Lines beside the P/T box have a shorter measure, which the model doesn't
+    // know: keep the browser's breaks there.
+    if (besidePtCutout(el, p)) return;
 
     p.style.whiteSpace = 'nowrap';
     const segments = measureSegments(p, scale);

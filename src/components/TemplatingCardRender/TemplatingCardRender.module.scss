@@ -356,13 +356,12 @@
   // printed ones. Thicken them with a stroke everywhere (cost and rules text).
   // In the cost they would otherwise get the 1.3x color-glyph scale above,
   // which makes them too tall and lets "10" spill out of its circle; the
-  // printed numeral is ≈0.8 of the circle, centered (2026 prints). In rules
-  // text it is smaller, ≈0.72 of the circle and also centered (Red Alert!, TRK).
+  // printed numeral is ≈0.8 of the circle, centered (2026 prints).
   @each $n in (0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 x y z) {
     :global(.ms-cost.ms-#{$n})::before {
       display: inline-block;
       -webkit-text-stroke: 0.06em currentColor;
-      transform: translateY(-0.04em) scale(0.86);
+      transform: translateY(-0.06em);
     }
 
     .cost :global(.ms-cost.ms-#{$n})::before,
@@ -877,6 +876,19 @@
     // Measured on 2026 prints: the P/T box sits ≈9px higher than 2100/1400*54.
     bottom: 90px;
     right: calc(1500px / 746 * 41);
+  }
+
+  // The floats the rules text wraps around to keep clear of the P/T box; they
+  // take no room until `wrapAroundPtBox` (ptCutout) sizes them.
+  .ptSpacer,
+  .ptCutout {
+    float: right;
+    width: 0;
+    height: 0;
+  }
+
+  .ptCutout {
+    clear: right;
   }
 
   .stats {

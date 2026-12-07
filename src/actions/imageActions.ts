@@ -65,6 +65,37 @@ export const fetchCoverImage = async (cardUuid: string, face: CardImageSlot): Pr
   return result.data.base64;
 };
 
+const blobToDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read the image'));
+    reader.readAsDataURL(blob);
+  });
+
+const fetchImageBlob = async (url: string, init?: RequestInit) => {
+  const response = await fetch(url, init);
+  const blob = await response.blob();
+  if (!response.ok || !blob.type.startsWith('image/')) {
+    throw new Error(`Couldn't load the image ${url} (${response.status})`);
+  }
+  return blob;
+};
+
+// An external cover image as a data URL. The browser can show an image from any host, but a card
+// capture (PNG/PDF export) can only include its pixels when the host allows it with CORS headers;
+// hosts that don't are fetched through the middleware instead.
+export const fetchExternalImage = async (url: string): Promise<string> => {
+  let blob: Blob;
+  try {
+    blob = await fetchImageBlob(url, { mode: 'cors' });
+  } catch {
+    const params = new URLSearchParams({ accessKey: getAccessToken() ?? '', url });
+    blob = await fetchImageBlob(`${MIDDLEWARE_ENDPOINT}/proxy?${params}`);
+  }
+  return blobToDataUrl(blob);
+};
+
 export const createImage = (
   dispatch: (value: Action) => void,
   base64: string,
